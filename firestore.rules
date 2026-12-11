@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /media_usage_logs/{logId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasAll(['mediaId', 'mediaTitle', 'role', 'detail', 'timestamp', 'createdAtMs'])
+        && request.resource.data.mediaId is string
+        && request.resource.data.mediaId.size() <= 10
+        && request.resource.data.mediaTitle is string
+        && request.resource.data.mediaTitle.size() <= 150
+        && request.resource.data.role in ['นักเรียน', 'ครู', 'บุคคลทั่วไป', 'แขก']
+        && request.resource.data.detail is string
+        && request.resource.data.detail.size() <= 200
+        && request.resource.data.timestamp is string
+        && request.resource.data.timestamp.size() <= 40
+        && request.resource.data.createdAtMs is number;
+      allow update, delete: if false;
+    }
+  }
+}

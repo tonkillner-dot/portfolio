@@ -71,6 +71,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- Media Registry & Pre-Access Check-in System ---
     const STORAGE_KEY = 'kru_napharat_media_logs_v1';
+    const FIREBASE_CONFIG = {
+        apiKey: 'AIzaSyC2biz19UtTBufhmZMWVzdg_YgqeeKw6NE',
+        authDomain: 'kru-napharat-portfolio.firebaseapp.com',
+        projectId: 'kru-napharat-portfolio',
+        storageBucket: 'kru-napharat-portfolio.firebasestorage.app',
+        messagingSenderId: '431828747664',
+        appId: '1:431828747664:web:413409e21a9241b7be1f15'
+    };
+
+    let db = null;
+    let cloudLogs = [];
+    let isCloudConnected = false;
 
     const MEDIA_CATALOG = [
         {
@@ -202,8 +214,50 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function getActiveNewLogs() {
+        return isCloudConnected ? cloudLogs : loadUserLogs();
+    }
+
     function getAllLogs() {
-        return [...loadUserLogs(), ...SAMPLE_USAGE_LOGS];
+        return [...getActiveNewLogs(), ...SAMPLE_USAGE_LOGS];
+    }
+
+    function setDbStatus(isOnline) {
+        const noteEl = document.getElementById('db-status-note');
+        if (!noteEl) return;
+        if (isOnline) {
+            noteEl.innerHTML = '<i class="fas fa-cloud"></i> เชื่อมต่อฐานข้อมูล Firebase แล้ว — ยอดเข้าใช้และบันทึกอัปเดตเรียลไทม์ทุกเครื่อง (รวมสถิติตัวอย่าง พ.ค. – ธ.ค. 2569)';
+        } else {
+            noteEl.innerHTML = '<i class="fas fa-info-circle"></i> ยอดเข้าใช้บันทึกบนเครื่องนี้ชั่วคราว (ไม่สามารถเชื่อมต่อ Firebase ได้ในขณะนี้)';
+        }
+    }
+
+    function initFirebaseRealtime() {
+        try {
+            if (typeof firebase === 'undefined' || !firebase.firestore) {
+                setDbStatus(false);
+                return;
+            }
+            if (!firebase.apps.length) {
+                firebase.initializeApp(FIREBASE_CONFIG);
+            }
+            db = firebase.firestore();
+            db.collection('media_usage_logs')
+                .orderBy('createdAtMs', 'desc')
+                .limit(500)
+                .onSnapshot((snapshot) => {
+                    cloudLogs = snapshot.docs.map(doc => doc.data());
+                    isCloudConnected = true;
+                    setDbStatus(true);
+                    renderMediaRegistry();
+                }, () => {
+                    isCloudConnected = false;
+                    setDbStatus(false);
+                });
+        } catch (err) {
+            isCloudConnected = false;
+            setDbStatus(false);
+        }
     }
 
     function getRoleBadgeClass(role) {
@@ -216,7 +270,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentRoleFilter = 'all';
 
     function renderMediaRegistry() {
-        const userLogs = loadUserLogs();
+        const userLogs = getActiveNewLogs();
         const allLogs = getAllLogs();
         const tbody = document.getElementById('media-registry-tbody');
         const totalMediaEl = document.getElementById('stat-total-media');
@@ -365,19 +419,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const newEntry = {
             timestamp: formatThaiDateTime(new Date()),
-            mediaId: selectedMedia.id,
-            mediaTitle: selectedMedia.title,
+            mediaId: String(selectedMedia.id).slice(0, 10),
+            mediaTitle: String(selectedMedia.title).slice(0, 150),
             role: role,
-            detail: detail
+            detail: String(detail || '').slice(0, 200),
+            createdAtMs: Date.now()
         };
 
-        const existing = loadUserLogs();
-        existing.unshift(newEntry);
-        saveUserLogs(existing);
-
         closeCheckinModal();
-        renderMediaRegistry();
         window.open(targetUrl, '_blank', 'noopener,noreferrer');
+
+        if (db) {
+            db.collection('media_usage_logs').add(newEntry).catch(() => {
+                const existing = loadUserLogs();
+                existing.unshift(newEntry);
+                saveUserLogs(existing);
+                renderMediaRegistry();
+            });
+        } else {
+            const existing = loadUserLogs();
+            existing.unshift(newEntry);
+            saveUserLogs(existing);
+            renderMediaRegistry();
+        }
     }
 
     document.addEventListener('click', (e) => {
@@ -496,7 +560,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (exportCsvBtn) {
         exportCsvBtn.addEventListener('click', () => {
-            const userLogs = loadUserLogs();
+            const userLogs = getActiveNewLogs();
             const allLogs = getAllLogs();
             const csvEscape = (val) => `"${String(val || '').replace(/"/g, '""')}"`;
 
@@ -545,4 +609,5 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     renderMediaRegistry();
+    initFirebaseRealtime();
 });

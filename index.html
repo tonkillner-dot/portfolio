@@ -187,8 +187,8 @@
         </div>
 
         <div class="registry-toolbar no-print" data-aos="fade-up">
-            <div class="registry-note">
-                <i class="fas fa-info-circle"></i> ยอดเข้าใช้ในตารางอัปเดตอัตโนมัติเมื่อมีการกรอกข้อมูลเข้าใช้งานสื่อ (ข้อมูลเริ่มต้นรวมตัวอย่างสถิติ พ.ค. – ธ.ค. 2569)
+            <div class="registry-note" id="db-status-note">
+                <i class="fas fa-sync fa-spin"></i> กำลังเชื่อมต่อฐานข้อมูล Firebase... (รวมสถิติตัวอย่าง พ.ค. – ธ.ค. 2569)
             </div>
             <div class="registry-actions">
                 <button type="button" id="btn-print-registry" class="btn btn-sm btn-primary">
@@ -584,6 +584,9 @@
 
     <!-- AOS JS -->
     <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
+    <!-- Firebase SDK (Compat) -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
     <!-- Custom JS -->
     <script src="script.js"></script>
 </body>
