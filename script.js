@@ -154,10 +154,21 @@ document.addEventListener('DOMContentLoaded', () => {
             baseUses: 34,
             note: 'ใช้ประกอบการสอนซ่อมเสริม Pre O-NET และวิเคราะห์โจทย์ตามแนวคิดโพลยา',
             url: 'https://drive.google.com/file/d/1NyULNQ7uJ2GpVmTlrw5Cn2MblIY9Yc-O/view?usp=sharing'
+        },
+        {
+            id: 'M-08',
+            title: 'แบบฝึกหัดทบทวน การบวก ลบ คูณ หารทศนิยม (100 ข้อ)',
+            category: 'แบบฝึกหัดทบทวน (PDF / 21 หน้า)',
+            grade: 'ป.4 – ป.6',
+            createdDate: '11 ธ.ค. 2569',
+            baseUses: 28,
+            note: 'แบบฝึก 4 สเต็ปพร้อมตัวอย่างวิธีคิด (บวกลบ 32, คูณ 24, หาร 24, ระคน 20 ข้อ)',
+            url: 'https://drive.google.com/file/d/1wzVnDj4zT4__5_ZEmZYKTTWCjKZ_cFk7/view?usp=sharing'
         }
     ];
 
     const SAMPLE_USAGE_LOGS = [
+        { timestamp: '11 ธ.ค. 2569 14:00', mediaId: 'M-08', mediaTitle: 'แบบฝึกหัดทบทวน การบวก ลบ คูณ หารทศนิยม (100 ข้อ)', role: 'นักเรียน', detail: 'นักเรียนชั้น ป.4 – ป.6 (ฝึกทบทวนทศนิยม 4 สเต็ป)' },
         { timestamp: '11 ธ.ค. 2569 10:15', mediaId: 'M-07', mediaTitle: 'ชุดสื่อเตรียมสอบ O-NET คณิตศาสตร์ ป.6', role: 'ครู', detail: 'นายนภรัฐ อุดเต็น (ใช้ติวเข้มโจทย์ปัญหา ป.6)' },
         { timestamp: '11 ธ.ค. 2569 09:40', mediaId: 'M-07', mediaTitle: 'ชุดสื่อเตรียมสอบ O-NET คณิตศาสตร์ ป.6', role: 'นักเรียน', detail: 'นักเรียนชั้น ป.6 (11 คน - ฝึกทำแบบฝึกทักษะ O-NET)' },
         { timestamp: '4 ธ.ค. 2569 13:20', mediaId: 'M-02', mediaTitle: 'เกมฝึกท่องสูตรคูณ', role: 'นักเรียน', detail: 'ด.ช.อธิคุณ ปาทาไตร (ป.4)' },
