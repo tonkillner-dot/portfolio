@@ -126,7 +126,8 @@
     btnSound: document.getElementById('btnSoundToggle'),
     setupModal: document.getElementById('setupModal'),
     flashcardModal: document.getElementById('flashcardModal'),
-    giftModal: document.getElementById('giftModal'),
+    p1GiftOverlay: document.getElementById('p1GiftOverlay'),
+    p2GiftOverlay: document.getElementById('p2GiftOverlay'),
     finishModal: document.getElementById('finishModal'),
     countdownOverlay: document.getElementById('countdownOverlay'),
     countdownNum: document.getElementById('countdownNum'),
@@ -138,27 +139,6 @@
     btnToFlashcards: document.getElementById('btnToFlashcards'),
     btnBackToSetup: document.getElementById('btnBackToSetup'),
     btnStartRace: document.getElementById('btnStartRace'),
-    giftStepDecide: document.getElementById('giftStepDecide'),
-    giftStepQuiz: document.getElementById('giftStepQuiz'),
-    giftStepResult: document.getElementById('giftStepResult'),
-    giftCollectorBanner: document.getElementById('giftCollectorBanner'),
-    decideWordEn: document.getElementById('decideWordEn'),
-    btnSpeakDecide: document.getElementById('btnSpeakDecide'),
-    btnPlaySelf: document.getElementById('btnPlaySelf'),
-    btnThrowOpponent: document.getElementById('btnThrowOpponent'),
-    quizResponderBanner: document.getElementById('quizResponderBanner'),
-    quizTimer: document.getElementById('quizTimer'),
-    quizWordEn: document.getElementById('quizWordEn'),
-    btnSpeakQuiz: document.getElementById('btnSpeakQuiz'),
-    quizChoicesGrid: document.getElementById('quizChoicesGrid'),
-    resultIcon: document.getElementById('resultIcon'),
-    resultTitle: document.getElementById('resultTitle'),
-    ansEmoji: document.getElementById('ansEmoji'),
-    ansWord: document.getElementById('ansWord'),
-    ansPhonetic: document.getElementById('ansPhonetic'),
-    ansMeaning: document.getElementById('ansMeaning'),
-    resultEffectBox: document.getElementById('resultEffectBox'),
-    resumeHint: document.getElementById('resumeHint'),
     winnerTitle: document.getElementById('winnerTitle'),
     finishTime: document.getElementById('finishTime'),
     finishP1: document.getElementById('finishP1'),
@@ -395,7 +375,7 @@
 
     el.setupModal.style.display = 'none';
     el.finishModal.style.display = 'none';
-    el.giftModal.style.display = 'none';
+    hideAllGiftOverlays();
     el.flashcardModal.style.display = 'flex';
     phase = 'memorize';
 
@@ -465,7 +445,7 @@
 
     el.setupModal.style.display = 'none';
     el.flashcardModal.style.display = 'none';
-    el.giftModal.style.display = 'none';
+    hideAllGiftOverlays();
     el.finishModal.style.display = 'none';
     setPausePills(false);
 
@@ -506,14 +486,50 @@
     }, 750);
   }
 
-  // --- Gift Box 2-Step Duel ---
+  // --- Per-Side Gift Box 2-Step Duel ---
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = String(str || '');
+    return div.innerHTML;
+  }
+
+  function getGiftOverlay(sideKey) {
+    return sideKey === 'p1' ? el.p1GiftOverlay : el.p2GiftOverlay;
+  }
+
+  function hideAllGiftOverlays() {
+    if (el.p1GiftOverlay) {
+      el.p1GiftOverlay.style.display = 'none';
+      el.p1GiftOverlay.innerHTML = '';
+    }
+    if (el.p2GiftOverlay) {
+      el.p2GiftOverlay.style.display = 'none';
+      el.p2GiftOverlay.innerHTML = '';
+    }
+  }
+
+  function renderWaitOverlay(sideKey, icon, title, subtitle) {
+    const overlay = getGiftOverlay(sideKey);
+    if (!overlay) return;
+    overlay.innerHTML = `
+      <div class="side-wait-card">
+        <div class="wait-icon">${icon}</div>
+        <div class="wait-title">${escapeHtml(title)}</div>
+        <div class="wait-subtitle">${escapeHtml(subtitle)}</div>
+        <div class="wait-badge">ฝั่งนี้พักชั่วคราว (ยังไม่ต้องกด)</div>
+      </div>
+    `;
+    overlay.style.display = 'flex';
+  }
+
   function triggerGiftBox(collectorKey) {
     if (phase !== 'racing') return;
     phase = 'gift_decide';
     sound.playGiftPickup();
-    setPausePills(true);
+    setPausePills(false);
 
     const collector = players[collectorKey];
+    const oppKey = getOpponentKey(collectorKey);
     collector.giftsCollected++;
     const wordObj = roundWords[Math.floor(Math.random() * roundWords.length)];
 
@@ -523,14 +539,51 @@
       wordObj
     };
 
-    el.giftStepDecide.style.display = 'block';
-    el.giftStepQuiz.style.display = 'none';
-    el.giftStepResult.style.display = 'none';
-    el.giftModal.style.display = 'flex';
+    const overlay = getGiftOverlay(collectorKey);
+    overlay.innerHTML = `
+      <div class="side-gift-card">
+        <div class="gift-banner ${collectorKey}">🎁 คุณเก็บกล่องของขวัญได้!</div>
+        <div class="step-tag">ขั้นที่ 1 จาก 2: เลือกกลยุทธ์ที่ฝั่งของคุณ</div>
+        <div class="word-showcase">
+          <div class="word-en">${escapeHtml(wordObj.word)}</div>
+          <button class="speak-word-btn" id="btnSideSpeakDecide" type="button">🔊 ฟังเสียงคำอ่าน</button>
+        </div>
+        <p class="decide-hint">จำคำนี้ได้ไหม? เลือกเลยว่าจะตอบเองหรือโยนไปแกล้งอีกฝั่ง!</p>
+        <div class="decide-btn-group">
+          <button class="decide-btn btn-self" id="btnSidePlaySelf" type="button">
+            <span class="decide-icon">🙋‍♂️</span>
+            <b>เล่นเอง!</b>
+            <small>ตอบถูกได้ไอเทม / ผิดโดนทำโทษ</small>
+          </button>
+          <button class="decide-btn btn-throw" id="btnSideThrowOpp" type="button">
+            <span class="decide-icon">😈</span>
+            <b>โยนให้อีกฝั่ง!</b>
+            <small>อีกฝั่งผิดโดนทำโทษ / ถูกได้ไอเทม</small>
+          </button>
+        </div>
+      </div>
+    `;
+    overlay.style.display = 'flex';
 
-    el.giftCollectorBanner.className = `gift-banner ${collectorKey}`;
-    el.giftCollectorBanner.textContent = `🎁 ${collector.label} เก็บกล่องของขวัญได้!`;
-    el.decideWordEn.textContent = wordObj.word;
+    overlay.querySelector('#btnSideSpeakDecide').addEventListener('click', () => {
+      speakEnglishWord(wordObj.word);
+    });
+    overlay.querySelector('#btnSidePlaySelf').addEventListener('click', () => {
+      if (phase !== 'gift_decide') return;
+      startGiftQuiz(collectorKey);
+    });
+    overlay.querySelector('#btnSideThrowOpp').addEventListener('click', () => {
+      if (phase !== 'gift_decide') return;
+      sound.playThrowWord();
+      startGiftQuiz(oppKey);
+    });
+
+    renderWaitOverlay(
+      oppKey,
+      '⏳',
+      `รอ ${collector.label} ตัดสินใจ...`,
+      `${collector.label} เก็บกล่องของขวัญได้! กำลังเลือกว่าจะเล่นเองหรือโยนคำศัพท์มาให้คุณ`
+    );
 
     speakEnglishWord(wordObj.word);
   }
@@ -540,38 +593,70 @@
     phase = 'gift_quiz';
 
     const responder = players[responderKey];
+    const watcherKey = getOpponentKey(responderKey);
     const wordObj = activeGift.wordObj;
+    const isThrown = responderKey !== activeGift.collectorKey;
 
-    el.giftStepDecide.style.display = 'none';
-    el.giftStepQuiz.style.display = 'block';
-    el.giftStepResult.style.display = 'none';
+    const overlay = getGiftOverlay(responderKey);
+    overlay.innerHTML = `
+      <div class="side-gift-card ${isThrown ? 'thrown' : ''}">
+        <div class="quiz-top-bar">
+          <div class="gift-banner compact ${isThrown ? 'thrown-banner' : responderKey}">
+            ${isThrown ? '😈 โดนโยนคำศัพท์มา! ตาคุณตอบ!' : '🙋‍♂️ ตาคุณตอบคำถาม!'}
+          </div>
+          <div class="quiz-timer" id="sideQuizTimer">10 วิ</div>
+        </div>
+        <div class="step-tag">ขั้นที่ 2 จาก 2: คำศัพท์นี้แปลว่าอะไร?</div>
+        <div class="word-showcase compact">
+          <div class="word-en">${escapeHtml(wordObj.word)}</div>
+          <button class="speak-word-btn" id="btnSideSpeakQuiz" type="button">🔊 ฟังเสียง</button>
+        </div>
+        <div class="quiz-choices-grid" id="sideQuizChoices"></div>
+      </div>
+    `;
+    overlay.style.display = 'flex';
 
-    el.quizResponderBanner.className = `gift-banner compact ${responderKey}`;
-    el.quizResponderBanner.textContent = responderKey === activeGift.collectorKey
-      ? `🙋‍♂️ ตาของ ${responder.label} ตอบคำถาม!`
-      : `😈 โดนโยนมา! ตาของ ${responder.label} ตอบคำถาม!`;
+    overlay.querySelector('#btnSideSpeakQuiz').addEventListener('click', () => {
+      speakEnglishWord(wordObj.word);
+    });
 
-    el.quizWordEn.textContent = wordObj.word;
-
+    const choicesGrid = overlay.querySelector('#sideQuizChoices');
     const choices = getQuizChoices(wordObj, roundWords);
-    el.quizChoicesGrid.innerHTML = '';
     choices.forEach(choice => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'quiz-choice-btn';
       btn.textContent = choice.text;
       btn.addEventListener('click', () => resolveGiftAnswer(choice.isCorrect, false));
-      el.quizChoicesGrid.appendChild(btn);
+      choicesGrid.appendChild(btn);
     });
 
+    if (isThrown) {
+      renderWaitOverlay(
+        watcherKey,
+        '😈',
+        'โยนคำศัพท์ไปแล้ว! ลุ้นเลย!',
+        `กำลังรอให้ ${responder.label} ตอบคำถาม — ถ้าตอบผิดจะโดนทำโทษ!`
+      );
+    } else {
+      renderWaitOverlay(
+        watcherKey,
+        '👀',
+        `${responder.label} กำลังตอบคำถาม...`,
+        'มารอลุ้นกันว่าจะตอบถูกได้ไอเทม หรือจะพลาดโดนทำโทษ!'
+      );
+    }
+
+    const timerEl = overlay.querySelector('#sideQuizTimer');
     quizRemaining = 10;
-    el.quizTimer.classList.remove('urgent');
-    el.quizTimer.textContent = `${quizRemaining} วิ`;
+    timerEl.textContent = `${quizRemaining} วิ`;
     if (quizTimerId) clearInterval(quizTimerId);
     quizTimerId = setInterval(() => {
       quizRemaining--;
-      el.quizTimer.textContent = `${Math.max(0, quizRemaining)} วิ`;
-      if (quizRemaining <= 3) el.quizTimer.classList.add('urgent');
+      if (timerEl) {
+        timerEl.textContent = `${Math.max(0, quizRemaining)} วิ`;
+        if (quizRemaining <= 3) timerEl.classList.add('urgent');
+      }
       if (quizRemaining <= 0) {
         clearInterval(quizTimerId);
         quizTimerId = null;
@@ -588,17 +673,18 @@
     }
     phase = 'gift_result';
 
-    const responder = players[activeGift.responderKey];
+    const responderKey = activeGift.responderKey;
+    const watcherKey = getOpponentKey(responderKey);
+    const responder = players[responderKey];
     const wordObj = activeGift.wordObj;
 
-    el.giftStepDecide.style.display = 'none';
-    el.giftStepQuiz.style.display = 'none';
-    el.giftStepResult.style.display = 'block';
-
-    el.ansEmoji.textContent = wordObj.emoji;
-    el.ansWord.textContent = wordObj.word;
-    el.ansPhonetic.textContent = `(${wordObj.phonetic})`;
-    el.ansMeaning.textContent = wordObj.meaning;
+    let resultIcon = '🎉';
+    let resultTitleClass = 'ok';
+    let resultTitleText = '';
+    let effectClass = '';
+    let effectText = '';
+    let watcherTitle = '';
+    let watcherNote = '';
 
     if (isCorrect) {
       sound.playCorrect();
@@ -607,11 +693,12 @@
       responder.effects.nitro = Math.max(responder.effects.nitro, 2.0);
       const rewardText = grantItem(responder);
 
-      el.resultIcon.textContent = '🎉';
-      el.resultTitle.className = 'result-title ok';
-      el.resultTitle.textContent = `${responder.label} ตอบถูกต้อง!`;
-      el.resultEffectBox.className = 'result-effect-box';
-      el.resultEffectBox.textContent = `${rewardText} + พุ่งไปข้างหน้า +60 m!`;
+      resultIcon = '🎉';
+      resultTitleClass = 'ok';
+      resultTitleText = 'ตอบถูกต้อง!';
+      effectText = `${rewardText} + พุ่งไปข้างหน้า +60 m!`;
+      watcherTitle = `${responder.label} ตอบถูก!`;
+      watcherNote = `${rewardText} + พุ่ง +60 m!`;
     } else {
       sound.playWrong();
       responder.wrongCount++;
@@ -634,29 +721,63 @@
         spawnFloat(responder, '💥 ถอยหลัง -50m!', '#ff6b7a');
       }
 
-      el.resultIcon.textContent = isTimeout ? '⏰' : '😵';
-      el.resultTitle.className = 'result-title bad';
-      el.resultTitle.textContent = isTimeout
+      resultIcon = isTimeout ? '⏰' : '😵';
+      resultTitleClass = 'bad';
+      resultTitleText = isTimeout ? 'หมดเวลา!' : 'ตอบไม่ถูก!';
+      effectClass = 'penalty';
+      effectText = penaltyText;
+      watcherTitle = isTimeout
         ? `${responder.label} หมดเวลา!`
         : `${responder.label} ตอบไม่ถูก!`;
-      el.resultEffectBox.className = 'result-effect-box penalty';
-      el.resultEffectBox.textContent = penaltyText;
+      watcherNote = penaltyText;
     }
+
+    const answerHtml = `
+      <div class="answer-reveal">
+        <span class="ans-emoji">${escapeHtml(wordObj.emoji)}</span>
+        <b>${escapeHtml(wordObj.word)}</b>
+        <span class="ans-phonetic">(${escapeHtml(wordObj.phonetic)})</span>
+        <span class="ans-meaning">= <b>${escapeHtml(wordObj.meaning)}</b></span>
+      </div>
+    `;
+
+    const respOverlay = getGiftOverlay(responderKey);
+    respOverlay.innerHTML = `
+      <div class="side-gift-card">
+        <div class="result-icon">${resultIcon}</div>
+        <div class="result-title ${resultTitleClass}">${escapeHtml(resultTitleText)}</div>
+        ${answerHtml}
+        <div class="result-effect-box ${effectClass}">${escapeHtml(effectText)}</div>
+        <div class="resume-hint">กำลังกลับเข้าสู่สนามแข่งใน 2 วินาที...</div>
+      </div>
+    `;
+    respOverlay.style.display = 'flex';
+
+    const watchOverlay = getGiftOverlay(watcherKey);
+    watchOverlay.innerHTML = `
+      <div class="side-wait-card">
+        <div class="wait-icon">${isCorrect ? '✨' : '😆'}</div>
+        <div class="wait-title">${escapeHtml(watcherTitle)}</div>
+        ${answerHtml}
+        <div class="wait-subtitle">${escapeHtml(watcherNote)}</div>
+        <div class="wait-badge">กำลังแข่งต่อใน 2 วินาที...</div>
+      </div>
+    `;
+    watchOverlay.style.display = 'flex';
 
     updateHUD(players.p1);
     updateHUD(players.p2);
 
     // Check if reward boost reached the finish line
     if (checkWinner()) {
-      el.giftModal.style.display = 'none';
+      hideAllGiftOverlays();
       setPausePills(false);
       return;
     }
 
-    el.resumeHint.textContent = 'กำลังกลับเข้าสู่สนามแข่งใน 2 วินาที...';
     resumeTimeoutId = setTimeout(() => {
       if (phase !== 'gift_result') return;
-      el.giftModal.style.display = 'none';
+      hideAllGiftOverlays();
       setPausePills(false);
 
       // Fair resume: clear obstacles close to both cars
@@ -1108,23 +1229,6 @@
 
     el.btnSpeakAll.addEventListener('click', speakAllFlashcards);
     el.btnStartRace.addEventListener('click', beginCountdownAndRace);
-
-    // Gift 2-step buttons
-    el.btnSpeakDecide.addEventListener('click', () => {
-      if (activeGift.wordObj) speakEnglishWord(activeGift.wordObj.word);
-    });
-    el.btnSpeakQuiz.addEventListener('click', () => {
-      if (activeGift.wordObj) speakEnglishWord(activeGift.wordObj.word);
-    });
-    el.btnPlaySelf.addEventListener('click', () => {
-      if (phase !== 'gift_decide') return;
-      startGiftQuiz(activeGift.collectorKey);
-    });
-    el.btnThrowOpponent.addEventListener('click', () => {
-      if (phase !== 'gift_decide') return;
-      sound.playThrowWord();
-      startGiftQuiz(getOpponentKey(activeGift.collectorKey));
-    });
 
     // Finish buttons
     el.btnReviewCards.addEventListener('click', () => showFlashcards(false));

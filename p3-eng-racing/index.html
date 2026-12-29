@@ -81,6 +81,9 @@
         <button class="steer-btn btn-left" id="p1LeftBtn" type="button">◀ ซ้าย</button>
         <button class="steer-btn btn-right" id="p1RightBtn" type="button">ขวา ▶</button>
       </div>
+
+      <!-- Per-Side Gift Box Duel Overlay (P1 only) -->
+      <div class="side-gift-overlay" id="p1GiftOverlay" style="display: none;"></div>
     </section>
 
     <!-- Center Divider -->
@@ -129,6 +132,9 @@
         <button class="steer-btn btn-left" id="p2LeftBtn" type="button">◀ ซ้าย</button>
         <button class="steer-btn btn-right" id="p2RightBtn" type="button">ขวา ▶</button>
       </div>
+
+      <!-- Per-Side Gift Box Duel Overlay (P2 only) -->
+      <div class="side-gift-overlay" id="p2GiftOverlay" style="display: none;"></div>
     </section>
 
     <!-- Countdown Overlay -->
@@ -214,67 +220,7 @@
     </div>
   </div>
 
-  <!-- Overlay 3: Gift Box 2-Step Duel Modal -->
-  <div class="overlay-screen" id="giftModal" style="display: none;">
-    <div class="modal-dialog gift-dialog" id="giftDialog">
-
-      <!-- Step 1: Decide play yourself or throw -->
-      <div id="giftStepDecide">
-        <div class="gift-banner" id="giftCollectorBanner">🎁 ผู้เล่น 1 เก็บกล่องของขวัญได้!</div>
-        <div class="step-tag">ขั้นที่ 1 จาก 2: เลือกกลยุทธ์!</div>
-        <div class="word-showcase">
-          <div class="word-en" id="decideWordEn">elephant</div>
-          <button class="speak-word-btn" id="btnSpeakDecide" type="button">🔊 ฟังเสียงคำอ่าน</button>
-        </div>
-        <p class="decide-hint">คุณจำคำนี้ได้ไหม? เลือกเลยว่าจะตอบเองหรือโยนไปแกล้งอีกฝั่ง!</p>
-        <div class="decide-btn-group">
-          <button class="decide-btn btn-self" id="btnPlaySelf" type="button">
-            <span class="decide-icon">🙋‍♂️</span>
-            <b>เล่นเอง!</b>
-            <small>ตอบถูกได้ไอเทม + บูสต์ / ผิดโดนทำโทษ</small>
-          </button>
-          <button class="decide-btn btn-throw" id="btnThrowOpponent" type="button">
-            <span class="decide-icon">😈</span>
-            <b>โยนให้อีกฝั่งเล่น!</b>
-            <small>อีกฝั่งผิดโดนทำโทษ / อีกฝั่งถูกได้ไอเทม</small>
-          </button>
-        </div>
-      </div>
-
-      <!-- Step 2: Quiz (4 Thai meaning choices) -->
-      <div id="giftStepQuiz" style="display: none;">
-        <div class="quiz-top-bar">
-          <div class="gift-banner compact" id="quizResponderBanner">ตาของ ผู้เล่น 1 ตอบคำถาม!</div>
-          <div class="quiz-timer" id="quizTimer">10 วิ</div>
-        </div>
-        <div class="step-tag">ขั้นที่ 2 จาก 2: คำศัพท์นี้แปลว่าอะไร?</div>
-        <div class="word-showcase compact">
-          <div class="word-en" id="quizWordEn">elephant</div>
-          <button class="speak-word-btn" id="btnSpeakQuiz" type="button">🔊 ฟังเสียง</button>
-        </div>
-        <div class="quiz-choices-grid" id="quizChoicesGrid">
-          <!-- 4 choices generated dynamically -->
-        </div>
-      </div>
-
-      <!-- Step 3: Result & Reward / Penalty -->
-      <div id="giftStepResult" style="display: none;">
-        <div class="result-icon" id="resultIcon">🎉</div>
-        <div class="result-title" id="resultTitle">ตอบถูกต้อง!</div>
-        <div class="answer-reveal">
-          <span class="ans-emoji" id="ansEmoji">🐘</span>
-          <b id="ansWord">elephant</b>
-          <span class="ans-phonetic" id="ansPhonetic">(เอล-ละ-เฟินทฺ)</span>
-          <span class="ans-meaning">= <b id="ansMeaning">ช้าง</b></span>
-        </div>
-        <div class="result-effect-box" id="resultEffectBox">ได้รับไอเทม ซูเปอร์ไนโตร + พุ่งไปข้างหน้า +60 m!</div>
-        <div class="resume-hint" id="resumeHint">กำลังกลับเข้าสู่สนามแข่งใน 2 วินาที...</div>
-      </div>
-
-    </div>
-  </div>
-
-  <!-- Overlay 4: Finish Modal -->
+  <!-- Overlay 3: Finish Modal -->
   <div class="overlay-screen" id="finishModal" style="display: none;">
     <div class="modal-dialog finish-dialog">
       <div class="winner-trophy">🏆</div>
