@@ -23,12 +23,15 @@
 
   let phase = 'setup'; // setup | memorize | countdown | racing | gift_decide | gift_quiz | gift_result | finished
   let roundWords = [];
+  let giftWordDeck = [];
   let raceElapsedSec = 0;
   let lastFrameTime = 0;
   let memorizeTimerId = null;
   let memorizeRemaining = 0;
   let speakAllToken = 0;
   let countdownTimerId = null;
+  let decideTimerId = null;
+  let decideRemaining = 5;
   let quizTimerId = null;
   let quizRemaining = 10;
   let resumeTimeoutId = null;
@@ -57,12 +60,18 @@
       giftsCollected: 0,
       roadScroll: 0,
       spawnObsTimer: 1.0,
-      spawnGiftTimer: 4.5,
+      spawnGiftTimer: 7.0,
       spawnStarTimer: 1.8,
       obstacles: [], // { lane, y, kind }
       gifts: [],     // { lane, y, pulse }
       stars: [],     // { lane, y }
       floatTexts: [], // { x, y, text, color, life }
+      particles: [],  // { x, y, vx, vy, size, color, alpha, life, maxLife, shape, rot, vrot, gravity }
+      shockwaves: [], // { x, y, r, maxR, color, lineWidth, life, maxLife }
+      missiles: [],   // { dir: 'launch'|'incoming', x, y, startY, targetY, progress, duration, smokeTimer, wobble }
+      screenFlash: { color: '#ffffff', alpha: 0 },
+      attackBanner: null, // { text, sub, bg, border, life, maxLife }
+      vfxTime: 0,
       effects: {
         nitro: 0,
         shield: 0,
@@ -87,12 +96,45 @@
     return key === 'p1' ? 'p2' : 'p1';
   }
 
-  function randomItem() {
-    return ITEM_KEYS[Math.floor(Math.random() * ITEM_KEYS.length)];
+  function randomItem(player) {
+    let weights = { nitro: 22, shield: 20, freeze: 19, rock: 20, missile: 19 };
+    if (player) {
+      const opp = players[getOpponentKey(player.key)];
+      const gap = player.distance - opp.distance;
+      if (gap <= -80) {
+        // Trailing: higher chance for comeback items
+        weights = { nitro: 30, missile: 28, freeze: 24, shield: 10, rock: 8 };
+      } else if (gap >= 80) {
+        // Leading: higher chance for defense & hazard items
+        weights = { shield: 30, rock: 28, nitro: 18, freeze: 12, missile: 12 };
+      }
+    }
+    const entries = Object.entries(weights);
+    const total = entries.reduce((sum, [, w]) => sum + w, 0);
+    let r = Math.random() * total;
+    for (const [key, w] of entries) {
+      r -= w;
+      if (r <= 0) return key;
+    }
+    return ITEM_KEYS[0];
+  }
+
+  function drawNextGiftWord() {
+    if (giftWordDeck.length === 0) {
+      giftWordDeck = shuffleArray(roundWords.slice());
+    }
+    return giftWordDeck.pop() || roundWords[0];
+  }
+
+  function clearDecideTimer() {
+    if (decideTimerId) {
+      clearInterval(decideTimerId);
+      decideTimerId = null;
+    }
   }
 
   function grantItem(player, itemId) {
-    const chosen = itemId || randomItem();
+    const chosen = itemId || randomItem(player);
     const def = ITEM_DEFS[chosen];
     if (player.items.length < 4) {
       player.items.push(chosen);
@@ -119,6 +161,214 @@
       color,
       life: 1.25
     });
+  }
+
+  // --- VFX Helpers (Canvas 2D) ---
+  function triggerScreenFlash(player, color, alpha = 0.45) {
+    player.screenFlash = { color, alpha: Math.max(player.screenFlash.alpha, alpha) };
+  }
+
+  function showAttackBanner(player, text, sub, bg, border, duration = 1.45) {
+    player.attackBanner = { text, sub, bg, border, life: duration, maxLife: duration };
+  }
+
+  function spawnShockwave(player, x, y, maxR, color, lineWidth = 5, duration = 0.45) {
+    player.shockwaves.push({
+      x,
+      y,
+      r: 8,
+      maxR,
+      color,
+      lineWidth,
+      life: duration,
+      maxLife: duration
+    });
+  }
+
+  function spawnParticle(player, opts) {
+    if (player.particles.length >= 160) {
+      player.particles.shift();
+    }
+    const maxLife = opts.life || 0.6;
+    player.particles.push({
+      x: opts.x,
+      y: opts.y,
+      vx: opts.vx || 0,
+      vy: opts.vy || 0,
+      size: opts.size || 4,
+      color: opts.color || '#ffffff',
+      alpha: opts.alpha != null ? opts.alpha : 1,
+      life: maxLife,
+      maxLife,
+      shape: opts.shape || 'circle',
+      rot: opts.rot != null ? opts.rot : Math.random() * Math.PI * 2,
+      vrot: opts.vrot || 0,
+      gravity: opts.gravity || 0
+    });
+  }
+
+  function spawnBurst(player, x, y, count, config) {
+    for (let i = 0; i < count; i++) {
+      const baseAngle = config.angle != null ? config.angle : Math.random() * Math.PI * 2;
+      const spread = config.spread != null ? (Math.random() - 0.5) * config.spread : 0;
+      const angle = baseAngle + spread;
+      const minSpd = config.speedMin != null ? config.speedMin : 50;
+      const maxSpd = config.speedMax != null ? config.speedMax : 180;
+      const spd = minSpd + Math.random() * (maxSpd - minSpd);
+      const colors = config.colors || ['#ffffff'];
+      const color = colors[Math.floor(Math.random() * colors.length)];
+      const minSize = config.sizeMin != null ? config.sizeMin : 3;
+      const maxSize = config.sizeMax != null ? config.sizeMax : 8;
+      const minLife = config.lifeMin != null ? config.lifeMin : 0.35;
+      const maxLife = config.lifeMax != null ? config.lifeMax : 0.75;
+      spawnParticle(player, {
+        x: x + (config.jitter ? (Math.random() - 0.5) * config.jitter : 0),
+        y: y + (config.jitter ? (Math.random() - 0.5) * config.jitter : 0),
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        size: minSize + Math.random() * (maxSize - minSize),
+        color,
+        alpha: config.alpha != null ? config.alpha : 1,
+        life: minLife + Math.random() * (maxLife - minLife),
+        shape: config.shape || 'circle',
+        vrot: (Math.random() - 0.5) * (config.spin || 8),
+        gravity: config.gravity || 0
+      });
+    }
+  }
+
+  function spawnExplosionVFX(player, x, y) {
+    spawnShockwave(player, x, y, 130, '#fef08a', 7, 0.38);
+    spawnShockwave(player, x, y, 175, '#f97316', 5, 0.55);
+    // Fireball core
+    spawnBurst(player, x, y, 24, {
+      colors: ['#ffffff', '#fef08a', '#fb923c', '#ef4444'],
+      speedMin: 60, speedMax: 240,
+      sizeMin: 8, sizeMax: 18,
+      lifeMin: 0.25, lifeMax: 0.55,
+      shape: 'circle',
+      jitter: 12
+    });
+    // Ember sparks
+    spawnBurst(player, x, y, 22, {
+      colors: ['#fde047', '#ff9f1c', '#ff4d6d'],
+      speedMin: 180, speedMax: 360,
+      sizeMin: 4, sizeMax: 9,
+      lifeMin: 0.35, lifeMax: 0.7,
+      shape: 'spark',
+      gravity: 160
+    });
+    // Dark smoke puffs
+    spawnBurst(player, x, y, 14, {
+      colors: ['#1f2937', '#374151', '#4b5563'],
+      speedMin: 30, speedMax: 120,
+      sizeMin: 14, sizeMax: 26,
+      lifeMin: 0.55, lifeMax: 1.05,
+      shape: 'smoke',
+      alpha: 0.75,
+      gravity: -35
+    });
+    triggerScreenFlash(player, '#ff5500', 0.5);
+  }
+
+  function spawnFreezeHitVFX(player, x, y) {
+    spawnShockwave(player, x, y, 140, '#e0f2fe', 7, 0.42);
+    spawnShockwave(player, x, y, 200, '#38bdf8', 4, 0.62);
+    // 28 crystal ice shards bursting outward
+    spawnBurst(player, x, y, 28, {
+      colors: ['#ffffff', '#e0f2fe', '#7dd3fc', '#38bdf8'],
+      speedMin: 110, speedMax: 290,
+      sizeMin: 6, sizeMax: 14,
+      lifeMin: 0.45, lifeMax: 0.85,
+      shape: 'shard',
+      spin: 12,
+      gravity: 140
+    });
+    // Initial snowfall across canvas
+    for (let i = 0; i < 18; i++) {
+      spawnParticle(player, {
+        x: Math.random() * player.width,
+        y: Math.random() * player.height * 0.6,
+        vx: (Math.random() - 0.5) * 45,
+        vy: 50 + Math.random() * 80,
+        size: 4 + Math.random() * 5,
+        color: i % 2 === 0 ? '#ffffff' : '#bae6fd',
+        alpha: 0.9,
+        life: 0.9 + Math.random() * 0.9,
+        shape: 'snow',
+        vrot: (Math.random() - 0.5) * 3
+      });
+    }
+    triggerScreenFlash(player, '#7dd3fc', 0.48);
+  }
+
+  function spawnIceShatterVFX(player, x, y) {
+    spawnShockwave(player, x, y, 90, '#bae6fd', 4, 0.35);
+    spawnBurst(player, x, y, 18, {
+      colors: ['#ffffff', '#bae6fd', '#7dd3fc', '#38bdf8'],
+      speedMin: 90, speedMax: 240,
+      sizeMin: 5, sizeMax: 12,
+      lifeMin: 0.4, lifeMax: 0.72,
+      shape: 'shard',
+      spin: 14,
+      gravity: 220,
+      alpha: 0.9
+    });
+  }
+
+  function spawnShieldDeflectVFX(player, x, y) {
+    spawnShockwave(player, x, y, 110, '#6ee7b7', 6, 0.38);
+    spawnShockwave(player, x, y, 150, '#22d3ee', 3, 0.5);
+    spawnBurst(player, x, y, 18, {
+      colors: ['#a7f3d0', '#34d399', '#22d3ee', '#ffffff'],
+      speedMin: 100, speedMax: 240,
+      sizeMin: 5, sizeMax: 10,
+      lifeMin: 0.35, lifeMax: 0.65,
+      shape: 'hex',
+      spin: 10
+    });
+    spawnBurst(player, x, y, 12, {
+      colors: ['#6ee7b7', '#ffffff'],
+      speedMin: 140, speedMax: 280,
+      sizeMin: 4, sizeMax: 8,
+      lifeMin: 0.25, lifeMax: 0.5,
+      shape: 'spark'
+    });
+    triggerScreenFlash(player, '#10b981', 0.32);
+  }
+
+  function spawnRockImpactVFX(player, x, y) {
+    spawnShockwave(player, x, y, 80, '#fb923c', 4, 0.32);
+    // Rocky debris shards
+    spawnBurst(player, x, y, 14, {
+      colors: ['#78716c', '#57534e', '#a8a29e', '#d6d3d1'],
+      speedMin: 90, speedMax: 230,
+      sizeMin: 5, sizeMax: 11,
+      lifeMin: 0.35, lifeMax: 0.68,
+      shape: 'shard',
+      spin: 14,
+      gravity: 280
+    });
+    // Orange sparks
+    spawnBurst(player, x, y, 12, {
+      colors: ['#fbbf24', '#fb923c', '#ef4444'],
+      speedMin: 130, speedMax: 280,
+      sizeMin: 4, sizeMax: 7,
+      lifeMin: 0.22, lifeMax: 0.45,
+      shape: 'spark',
+      gravity: 160
+    });
+    // Dust cloud
+    spawnBurst(player, x, y, 8, {
+      colors: ['#a8a29e', '#d6d3d1'],
+      speedMin: 25, speedMax: 90,
+      sizeMin: 10, sizeMax: 18,
+      lifeMin: 0.4, lifeMax: 0.72,
+      shape: 'smoke',
+      alpha: 0.55,
+      gravity: -20
+    });
+    triggerScreenFlash(player, '#ef4444', 0.24);
   }
 
   // --- DOM References ---
@@ -290,42 +540,130 @@
     renderItemRack(player);
     sound.playItemUse(itemId);
 
+    const pCarX = getLaneX(player, player.visualLane);
+    const pCarY = getCarY(player);
+    const oppCarX = getLaneX(opp, opp.visualLane);
+    const oppCarY = getCarY(opp);
+
     if (itemId === 'nitro') {
       player.effects.nitro = Math.max(player.effects.nitro, 4.5);
+      triggerScreenFlash(player, '#fbbf24', 0.32);
+      spawnShockwave(player, pCarX, pCarY, 105, '#fbbf24', 5, 0.38);
+      spawnBurst(player, pCarX, pCarY + 26, 20, {
+        colors: ['#ffffff', '#fde047', '#fb923c', '#ef4444'],
+        angle: Math.PI / 2,
+        spread: 1.2,
+        speedMin: 100, speedMax: 260,
+        sizeMin: 5, sizeMax: 11,
+        lifeMin: 0.28, lifeMax: 0.55,
+        shape: 'spark'
+      });
+      showAttackBanner(player, '🔥 TURBO NITRO!', 'พุ่งทะยานความเร็ว x1.6', 'rgba(194, 65, 12, 0.92)', '#fbbf24', 1.1);
       spawnFloat(player, '🔥 ไนโตร x1.6!', '#ffbe0b');
     } else if (itemId === 'shield') {
       player.effects.shield = Math.max(player.effects.shield, 7.0);
+      spawnShockwave(player, pCarX, pCarY, 110, '#34d399', 5, 0.42);
+      spawnBurst(player, pCarX, pCarY, 18, {
+        colors: ['#a7f3d0', '#34d399', '#22d3ee', '#ffffff'],
+        speedMin: 70, speedMax: 185,
+        sizeMin: 5, sizeMax: 10,
+        lifeMin: 0.38, lifeMax: 0.72,
+        shape: 'hex',
+        spin: 8
+      });
+      showAttackBanner(player, '🛡️ ENERGY SHIELD!', 'เกราะป้องกันการแกล้ง 7 วินาที', 'rgba(6, 95, 70, 0.92)', '#34d399', 1.1);
       spawnFloat(player, '🛡️ เกราะป้องกัน!', '#6ee7b7');
     } else if (itemId === 'freeze') {
+      // Attacker launches icy energy wave upward
+      spawnShockwave(player, pCarX, pCarY, 100, '#38bdf8', 5, 0.38);
+      spawnBurst(player, pCarX, pCarY - 22, 18, {
+        colors: ['#ffffff', '#e0f2fe', '#7dd3fc', '#38bdf8'],
+        angle: -Math.PI / 2,
+        spread: 1.1,
+        speedMin: 160, speedMax: 340,
+        sizeMin: 5, sizeMax: 11,
+        lifeMin: 0.35, lifeMax: 0.65,
+        shape: 'shard',
+        spin: 12
+      });
+      showAttackBanner(player, '❄️ ส่งพายุแช่แข็ง!', 'โจมตีอีกฝั่งแล้ว!', 'rgba(3, 105, 161, 0.92)', '#38bdf8', 1.1);
       if (opp.effects.shield > 0) {
         opp.effects.shield = 0;
+        spawnShieldDeflectVFX(opp, oppCarX, oppCarY);
+        spawnIceShatterVFX(opp, oppCarX, oppCarY);
+        showAttackBanner(opp, '🛡️ เกราะกันแช่แข็งได้!', 'ป้องกันสำเร็จ!', 'rgba(6, 95, 70, 0.92)', '#34d399', 1.2);
         spawnFloat(opp, '🛡️ กันน้ำแข็งได้!', '#6ee7b7');
         spawnFloat(player, 'โดนเกราะกันไว้!', '#94a3b8');
       } else {
-        opp.effects.freeze = Math.max(opp.effects.freeze, 3.5);
-        opp.effects.shake = 0.35;
-        spawnFloat(opp, '🧊 ถูกแช่แข็ง 3.5s!', '#bae6fd');
+        opp.effects.freeze = Math.max(opp.effects.freeze, 2.5);
+        opp.effects.shake = 0.4;
+        spawnFreezeHitVFX(opp, oppCarX, oppCarY);
+        showAttackBanner(opp, '❄️ ถูกแช่แข็ง 2.5 วิ!', 'คู่แข่งปล่อยพายุน้ำแข็ง!', 'rgba(3, 105, 161, 0.94)', '#bae6fd', 1.35);
+        spawnFloat(opp, '🧊 ถูกแช่แข็ง 2.5s!', '#bae6fd');
         spawnFloat(player, 'แช่แข็งคู่แข่ง!', '#38bdf8');
       }
     } else if (itemId === 'rock') {
-      const lanes = shuffleArray([0, 1, 2]).slice(0, 2);
-      lanes.forEach((ln, i) => {
-        opp.obstacles.push({ lane: ln, y: -40 - i * 85, kind: 'rock' });
+      // Attacker launch burst
+      spawnShockwave(player, pCarX, pCarY, 90, '#fb923c', 4, 0.35);
+      spawnBurst(player, pCarX, pCarY - 22, 16, {
+        colors: ['#78716c', '#a8a29e', '#fb923c', '#fde047'],
+        angle: -Math.PI / 2,
+        spread: 1.15,
+        speedMin: 150, speedMax: 300,
+        sizeMin: 5, sizeMax: 10,
+        lifeMin: 0.35, lifeMax: 0.65,
+        shape: 'shard',
+        spin: 12
       });
+      showAttackBanner(player, '🪨 ปล่อยหินถล่ม!', 'ส่งก้อนหินขวางทางคู่แข่ง!', 'rgba(146, 64, 14, 0.92)', '#fb923c', 1.1);
+      const lanes = shuffleArray([0, 1, 2]);
+      opp.obstacles.push({ lane: lanes[0], y: -50, kind: 'rock', sabotage: true, rot: Math.random() * 6.28 });
+      opp.obstacles.push({ lane: lanes[1], y: -65, kind: 'rock', sabotage: true, rot: Math.random() * 6.28 });
+      opp.obstacles.push({ lane: lanes[2], y: -195, kind: 'rock', sabotage: true, rot: Math.random() * 6.28 });
+      triggerScreenFlash(opp, '#ea580c', 0.28);
+      showAttackBanner(opp, '⚠️ ระวังหินถล่ม!', 'คู่แข่งส่งก้อนหินมาขวางทาง!', 'rgba(153, 27, 27, 0.92)', '#f87171', 1.3);
       spawnFloat(opp, '🪨 ระวังหิน!', '#fda4af');
       spawnFloat(player, 'ส่งหินใส่อีกฝั่ง!', '#ffbe0b');
     } else if (itemId === 'missile') {
-      if (opp.effects.shield > 0) {
-        opp.effects.shield = 0;
-        spawnFloat(opp, '🛡️ กันมิสไซล์ได้!', '#6ee7b7');
-        spawnFloat(player, 'โดนเกราะกันไว้!', '#94a3b8');
-      } else {
-        opp.distance = Math.max(0, opp.distance - 60);
-        opp.effects.shake = 0.45;
-        opp.effects.crash = Math.max(opp.effects.crash, 0.9);
-        spawnFloat(opp, '🚀 โดนมิสไซล์ -60m!', '#ff6b7a');
-        spawnFloat(player, 'ยิงมิสไซล์โดน!', '#ffbe0b');
-      }
+      // Outgoing rocket on attacker screen
+      player.missiles.push({
+        dir: 'launch',
+        x: pCarX,
+        y: pCarY - 26,
+        startY: pCarY - 26,
+        targetY: -80,
+        progress: 0,
+        duration: 0.42,
+        smokeTimer: 0,
+        wobble: Math.random() * Math.PI * 2
+      });
+      spawnShockwave(player, pCarX, pCarY - 12, 95, '#fbbf24', 5, 0.35);
+      spawnBurst(player, pCarX, pCarY + 8, 16, {
+        colors: ['#fef08a', '#fb923c', '#ef4444'],
+        angle: Math.PI / 2,
+        spread: 1.4,
+        speedMin: 80, speedMax: 210,
+        sizeMin: 5, sizeMax: 10,
+        lifeMin: 0.25, lifeMax: 0.5,
+        shape: 'circle'
+      });
+      showAttackBanner(player, '🚀 ยิงมิสไซล์!', 'ล็อกเป้าโจมตีคู่แข่ง!', 'rgba(180, 83, 9, 0.92)', '#fbbf24', 1.2);
+      spawnFloat(player, '🚀 ล็อกเป้ายิง!', '#ffbe0b');
+
+      // Incoming homing missile on opponent screen
+      opp.missiles.push({
+        dir: 'incoming',
+        x: oppCarX,
+        y: -60,
+        startY: -60,
+        targetY: oppCarY,
+        progress: 0,
+        duration: 0.62,
+        smokeTimer: 0,
+        wobble: Math.random() * Math.PI * 2
+      });
+      triggerScreenFlash(opp, '#ef4444', 0.25);
+      showAttackBanner(opp, '🎯 WARNING! มิสไซล์เข้าเป้า!', 'เตรียมตัวรับแรงกระแทก!', 'rgba(153, 27, 27, 0.94)', '#ff4d6d', 1.25);
     }
   }
 
@@ -343,9 +681,11 @@
 
   function showFlashcards(useNewWords = true) {
     clearMemorizeTimers();
+    clearDecideTimer();
     if (useNewWords || roundWords.length === 0) {
       roundWords = pickRoundWords(CONFIG.category, 10);
     }
+    giftWordDeck = [];
 
     const catLabel = CONFIG.category === 'mix'
       ? 'สุ่มรวมทุกหมวด'
@@ -429,8 +769,14 @@
     player.gifts = [];
     player.stars = [];
     player.floatTexts = [];
+    player.particles = [];
+    player.shockwaves = [];
+    player.missiles = [];
+    player.screenFlash = { color: '#ffffff', alpha: 0 };
+    player.attackBanner = null;
+    player.vfxTime = 0;
     player.spawnObsTimer = 1.0 + Math.random() * 0.5;
-    player.spawnGiftTimer = 4.2 + Math.random() * 1.2;
+    player.spawnGiftTimer = 6.5 + Math.random() * 1.5;
     player.spawnStarTimer = 1.4 + Math.random() * 0.8;
     player.effects = { nitro: 0, shield: 0, freeze: 0, slow: 0, crash: 0, shake: 0 };
     renderItemRack(player);
@@ -439,9 +785,11 @@
 
   function beginCountdownAndRace() {
     clearMemorizeTimers();
+    clearDecideTimer();
     if (resumeTimeoutId) clearTimeout(resumeTimeoutId);
     if (quizTimerId) clearInterval(quizTimerId);
     if (countdownTimerId) clearInterval(countdownTimerId);
+    giftWordDeck = [];
 
     el.setupModal.style.display = 'none';
     el.flashcardModal.style.display = 'none';
@@ -531,7 +879,7 @@
     const collector = players[collectorKey];
     const oppKey = getOpponentKey(collectorKey);
     collector.giftsCollected++;
-    const wordObj = roundWords[Math.floor(Math.random() * roundWords.length)];
+    const wordObj = drawNextGiftWord();
 
     activeGift = {
       collectorKey,
@@ -542,13 +890,16 @@
     const overlay = getGiftOverlay(collectorKey);
     overlay.innerHTML = `
       <div class="side-gift-card">
-        <div class="gift-banner ${collectorKey}">🎁 คุณเก็บกล่องของขวัญได้!</div>
+        <div class="quiz-top-bar">
+          <div class="gift-banner compact ${collectorKey}">🎁 เก็บกล่องของขวัญ!</div>
+          <div class="quiz-timer" id="sideDecideTimer">5 วิ</div>
+        </div>
         <div class="step-tag">ขั้นที่ 1 จาก 2: เลือกกลยุทธ์ที่ฝั่งของคุณ</div>
         <div class="word-showcase">
           <div class="word-en">${escapeHtml(wordObj.word)}</div>
           <button class="speak-word-btn" id="btnSideSpeakDecide" type="button">🔊 ฟังเสียงคำอ่าน</button>
         </div>
-        <p class="decide-hint">จำคำนี้ได้ไหม? เลือกเลยว่าจะตอบเองหรือโยนไปแกล้งอีกฝั่ง!</p>
+        <p class="decide-hint">จำคำนี้ได้ไหม? เลือกภายใน 5 วิ (หมดเวลา = เล่นเองอัตโนมัติ)</p>
         <div class="decide-btn-group">
           <button class="decide-btn btn-self" id="btnSidePlaySelf" type="button">
             <span class="decide-icon">🙋‍♂️</span>
@@ -570,13 +921,33 @@
     });
     overlay.querySelector('#btnSidePlaySelf').addEventListener('click', () => {
       if (phase !== 'gift_decide') return;
+      clearDecideTimer();
       startGiftQuiz(collectorKey);
     });
     overlay.querySelector('#btnSideThrowOpp').addEventListener('click', () => {
       if (phase !== 'gift_decide') return;
+      clearDecideTimer();
       sound.playThrowWord();
       startGiftQuiz(oppKey);
     });
+
+    const decideTimerEl = overlay.querySelector('#sideDecideTimer');
+    decideRemaining = 5;
+    decideTimerEl.textContent = `${decideRemaining} วิ`;
+    clearDecideTimer();
+    decideTimerId = setInterval(() => {
+      decideRemaining--;
+      if (decideTimerEl) {
+        decideTimerEl.textContent = `${Math.max(0, decideRemaining)} วิ`;
+        if (decideRemaining <= 2) decideTimerEl.classList.add('urgent');
+      }
+      if (decideRemaining <= 0) {
+        clearDecideTimer();
+        if (phase === 'gift_decide') {
+          startGiftQuiz(collectorKey);
+        }
+      }
+    }, 1000);
 
     renderWaitOverlay(
       oppKey,
@@ -589,6 +960,7 @@
   }
 
   function startGiftQuiz(responderKey) {
+    clearDecideTimer();
     activeGift.responderKey = responderKey;
     phase = 'gift_quiz';
 
@@ -689,36 +1061,38 @@
     if (isCorrect) {
       sound.playCorrect();
       responder.correctCount++;
-      responder.distance = Math.min(CONFIG.targetDistance, responder.distance + 60);
-      responder.effects.nitro = Math.max(responder.effects.nitro, 2.0);
+      responder.distance = Math.min(CONFIG.targetDistance, responder.distance + 40);
+      responder.effects.nitro = Math.max(responder.effects.nitro, 1.0);
       const rewardText = grantItem(responder);
 
       resultIcon = '🎉';
       resultTitleClass = 'ok';
       resultTitleText = 'ตอบถูกต้อง!';
-      effectText = `${rewardText} + พุ่งไปข้างหน้า +60 m!`;
+      effectText = `${rewardText} + พุ่งไปข้างหน้า +40 m!`;
       watcherTitle = `${responder.label} ตอบถูก!`;
-      watcherNote = `${rewardText} + พุ่ง +60 m!`;
+      watcherNote = `${rewardText} + พุ่ง +40 m!`;
     } else {
       sound.playWrong();
       responder.wrongCount++;
 
-      // Random penalty for the responder
+      // Balanced random penalty for the responder (~60-75m impact)
       const roll = Math.random();
       let penaltyText = '';
       if (roll < 0.34) {
-        responder.effects.freeze = Math.max(responder.effects.freeze, 4.0);
-        penaltyText = '🧊 โดนทำโทษ: ถูกแช่แข็ง 4 วินาที!';
-        spawnFloat(responder, '🧊 แช่แข็ง 4s!', '#bae6fd');
+        responder.effects.freeze = Math.max(responder.effects.freeze, 2.5);
+        spawnFreezeHitVFX(responder, getLaneX(responder, responder.visualLane), getCarY(responder));
+        penaltyText = '🧊 โดนทำโทษ: ถูกแช่แข็ง 2.5 วินาที!';
+        spawnFloat(responder, '🧊 แช่แข็ง 2.5s!', '#bae6fd');
       } else if (roll < 0.67) {
         responder.effects.slow = Math.max(responder.effects.slow, 5.0);
         penaltyText = '🐢 โดนทำโทษ: รถช้าลง 5 วินาที!';
         spawnFloat(responder, '🐢 รถช้าลง 5s!', '#fda4af');
       } else {
-        responder.distance = Math.max(0, responder.distance - 50);
-        responder.effects.shake = 0.4;
-        penaltyText = '💥 โดนทำโทษ: รถถอยหลัง -50 m!';
-        spawnFloat(responder, '💥 ถอยหลัง -50m!', '#ff6b7a');
+        responder.distance = Math.max(0, responder.distance - 65);
+        responder.effects.shake = 0.45;
+        triggerScreenFlash(responder, '#ef4444', 0.3);
+        penaltyText = '💥 โดนทำโทษ: รถถอยหลัง -65 m!';
+        spawnFloat(responder, '💥 ถอยหลัง -65m!', '#ff6b7a');
       }
 
       resultIcon = isTimeout ? '⏰' : '😵';
@@ -816,12 +1190,22 @@
 
   // --- Simulation Update ---
   function updatePlayer(player, dt) {
+    player.vfxTime += dt;
+    const preCarX = getLaneX(player, player.visualLane);
+    const preCarY = getCarY(player);
+    const wasFrozen = player.effects.freeze > 0;
+
     // Tick down effect timers
     Object.keys(player.effects).forEach(k => {
       if (player.effects[k] > 0) {
         player.effects[k] = Math.max(0, player.effects[k] - dt);
       }
     });
+
+    // Shatter ice when freeze expires
+    if (wasFrozen && player.effects.freeze === 0) {
+      spawnIceShatterVFX(player, preCarX, preCarY);
+    }
 
     // Smooth lane movement
     player.visualLane += (player.lane - player.visualLane) * Math.min(1, dt * 14);
@@ -868,7 +1252,7 @@
       const ln = Math.floor(Math.random() * 3);
       // Avoid placing right inside existing obstacle y range
       player.gifts.push({ lane: ln, y: -55, pulse: Math.random() * Math.PI * 2 });
-      player.spawnGiftTimer = 4.6 + Math.random() * 2.0;
+      player.spawnGiftTimer = 7.2 + Math.random() * 2.2;
     }
 
     const carX = getLaneX(player, player.visualLane);
@@ -888,11 +1272,20 @@
       if (Math.abs(ox - carX) < hitW && Math.abs(obs.y - carY) < hitH) {
         player.obstacles.splice(i, 1);
         if (player.effects.shield > 0) {
+          spawnShieldDeflectVFX(player, carX, carY);
           spawnFloat(player, '🛡️ ชนทะลุ!', '#6ee7b7');
+        } else if (obs.sabotage) {
+          player.effects.crash = 1.1;
+          player.effects.slow = Math.max(player.effects.slow, 2.2);
+          player.effects.shake = 0.35;
+          sound.playCrash();
+          spawnRockImpactVFX(player, ox, obs.y);
+          spawnFloat(player, '🪨 ชนหินถล่ม! ช้าลง!', '#fb923c');
         } else {
           player.effects.crash = 1.1;
           player.effects.shake = 0.3;
           sound.playCrash();
+          spawnRockImpactVFX(player, ox, obs.y);
           spawnFloat(player, '💥 ชนสิ่งกีดขวาง!', '#ff6b7a');
         }
       }
@@ -935,6 +1328,161 @@
         triggerGiftBox(player.key);
         return; // Pause immediately for gift duel
       }
+    }
+
+    // Continuous ambient particles for active effects
+    if (player.effects.freeze > 0 && Math.random() < dt * 16) {
+      spawnParticle(player, {
+        x: Math.random() * player.width,
+        y: -8,
+        vx: (Math.random() - 0.5) * 40,
+        vy: 55 + Math.random() * 65,
+        size: 3.5 + Math.random() * 4.5,
+        color: Math.random() < 0.5 ? '#ffffff' : '#bae6fd',
+        alpha: 0.85,
+        life: 1.5 + Math.random() * 1.0,
+        shape: 'snow',
+        vrot: (Math.random() - 0.5) * 2.5
+      });
+    }
+    if (player.effects.nitro > 0 && Math.random() < dt * 36) {
+      spawnParticle(player, {
+        x: carX + (Math.random() - 0.5) * 18,
+        y: carY + 30,
+        vx: (Math.random() - 0.5) * 35,
+        vy: 150 + Math.random() * 120,
+        size: 4 + Math.random() * 6,
+        color: Math.random() < 0.45 ? '#fef08a' : (Math.random() < 0.7 ? '#fb923c' : '#38bdf8'),
+        alpha: 0.9,
+        life: 0.22 + Math.random() * 0.18,
+        shape: Math.random() < 0.5 ? 'spark' : 'circle'
+      });
+    }
+    if (player.effects.shield > 0 && Math.random() < dt * 10) {
+      const ang = Math.random() * Math.PI * 2;
+      spawnParticle(player, {
+        x: carX + Math.cos(ang) * 36,
+        y: carY + Math.sin(ang) * 36,
+        vx: Math.cos(ang) * 8,
+        vy: -38 - Math.random() * 25,
+        size: 3.5 + Math.random() * 3.5,
+        color: Math.random() < 0.5 ? '#6ee7b7' : '#22d3ee',
+        alpha: 0.85,
+        life: 0.45 + Math.random() * 0.3,
+        shape: 'hex',
+        vrot: 4
+      });
+    }
+    if (player.effects.crash > 0 && Math.random() < dt * 18) {
+      spawnParticle(player, {
+        x: carX + (Math.random() - 0.5) * 20,
+        y: carY - 12,
+        vx: (Math.random() - 0.5) * 28,
+        vy: -45 - Math.random() * 40,
+        size: 8 + Math.random() * 10,
+        color: Math.random() < 0.5 ? '#4b5563' : '#1f2937',
+        alpha: 0.55,
+        life: 0.45 + Math.random() * 0.35,
+        shape: 'smoke'
+      });
+    }
+
+    // Update missiles (launch & homing incoming)
+    for (let i = player.missiles.length - 1; i >= 0; i--) {
+      const m = player.missiles[i];
+      m.progress += dt / m.duration;
+      const t = Math.min(1, m.progress);
+      if (m.dir === 'launch') {
+        const ease = t * t;
+        m.y = m.startY + (m.targetY - m.startY) * ease;
+        m.x += Math.sin(player.vfxTime * 28 + m.wobble) * 1.1;
+      } else {
+        // Incoming homes smoothly toward the car
+        const ease = 0.2 * t + 0.8 * (t * t);
+        m.x += (carX - m.x) * Math.min(1, dt * 9);
+        m.y = m.startY + (carY - m.startY) * ease;
+      }
+
+      // Exhaust flame & smoke trail
+      m.smokeTimer -= dt;
+      if (m.smokeTimer <= 0) {
+        m.smokeTimer = 0.022;
+        const tailDir = m.dir === 'launch' ? 1 : -1;
+        spawnParticle(player, {
+          x: m.x + (Math.random() - 0.5) * 5,
+          y: m.y + tailDir * 24,
+          vx: (Math.random() - 0.5) * 24,
+          vy: tailDir * (55 + Math.random() * 45),
+          size: 5 + Math.random() * 5,
+          color: Math.random() < 0.55 ? '#fef08a' : '#fb923c',
+          alpha: 0.9,
+          life: 0.22,
+          shape: 'circle'
+        });
+        spawnParticle(player, {
+          x: m.x + (Math.random() - 0.5) * 8,
+          y: m.y + tailDir * 30,
+          vx: (Math.random() - 0.5) * 18,
+          vy: tailDir * 15,
+          size: 8 + Math.random() * 8,
+          color: '#cbd5e1',
+          alpha: 0.55,
+          life: 0.45,
+          shape: 'smoke'
+        });
+      }
+
+      if (m.progress >= 1) {
+        player.missiles.splice(i, 1);
+        if (m.dir === 'incoming') {
+          sound.playCrash();
+          if (player.effects.shield > 0) {
+            player.effects.shield = 0;
+            spawnShieldDeflectVFX(player, carX, carY);
+            showAttackBanner(player, '🛡️ เกราะสะท้อนมิสไซล์!', 'ป้องกันสำเร็จ!', 'rgba(6, 95, 70, 0.92)', '#34d399', 1.2);
+            spawnFloat(player, '🛡️ กันมิสไซล์ได้!', '#6ee7b7');
+          } else {
+            player.distance = Math.max(0, player.distance - 60);
+            player.effects.shake = 0.55;
+            player.effects.crash = Math.max(player.effects.crash, 0.95);
+            spawnExplosionVFX(player, carX, carY);
+            showAttackBanner(player, '💥 บึ้ม! โดนมิสไซล์!', 'ถอยหลัง -60 เมตร!', 'rgba(153, 27, 27, 0.95)', '#fbbf24', 1.3);
+            spawnFloat(player, '🚀 โดนมิสไซล์ -60m!', '#ff6b7a');
+          }
+        }
+      }
+    }
+
+    // Update shockwaves
+    for (let i = player.shockwaves.length - 1; i >= 0; i--) {
+      const sw = player.shockwaves[i];
+      sw.life -= dt;
+      const p = 1 - Math.max(0, sw.life / sw.maxLife);
+      sw.r = 8 + (sw.maxR - 8) * (1 - Math.pow(1 - p, 2.2));
+      if (sw.life <= 0) player.shockwaves.splice(i, 1);
+    }
+
+    // Update particles
+    for (let i = player.particles.length - 1; i >= 0; i--) {
+      const pt = player.particles[i];
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        player.particles.splice(i, 1);
+        continue;
+      }
+      pt.vy += pt.gravity * dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.rot += pt.vrot * dt;
+    }
+
+    // Fade screen flash & tick attack banner
+    if (player.screenFlash.alpha > 0) {
+      player.screenFlash.alpha = Math.max(0, player.screenFlash.alpha - dt * 1.45);
+    }
+    if (player.attackBanner) {
+      player.attackBanner.life -= dt;
+      if (player.attackBanner.life <= 0) player.attackBanner = null;
     }
 
     // Update float texts
@@ -994,6 +1542,47 @@
     }
     ctx.setLineDash([]);
 
+    // Nitro high-speed edge streaks
+    if (player.effects.nitro > 0) {
+      ctx.save();
+      for (let s = 0; s < 10; s++) {
+        const isLeft = s % 2 === 0;
+        const sx = isLeft
+          ? roadLeft + 4 + ((s * 17) % 18)
+          : roadRight - 6 - ((s * 17) % 18);
+        const sy = ((player.vfxTime * 950 + s * 113) % (h + 120)) - 90;
+        const len = 45 + (s % 3) * 28;
+        ctx.strokeStyle = s % 3 === 0 ? 'rgba(254, 240, 138, 0.65)' : 'rgba(255, 255, 255, 0.42)';
+        ctx.lineWidth = s % 3 === 0 ? 3 : 2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx, sy + len);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Sabotage rock warning headers
+    player.obstacles.forEach(obs => {
+      if (obs.sabotage && obs.y < 140) {
+        const lx = roadLeft + laneWidth * obs.lane;
+        const pulse = 0.5 + 0.5 * Math.sin(player.vfxTime * 18);
+        const warnGrad = ctx.createLinearGradient(0, 0, 0, 110);
+        warnGrad.addColorStop(0, `rgba(239, 68, 68, ${0.42 * (0.6 + 0.4 * pulse)})`);
+        warnGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = warnGrad;
+        ctx.fillRect(lx, 0, laneWidth, 110);
+
+        ctx.save();
+        ctx.font = 'bold 22px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.globalAlpha = 0.65 + 0.35 * pulse;
+        ctx.fillText('⚠️', lx + laneWidth * 0.5, 22);
+        ctx.restore();
+      }
+    });
+
     // Draw stars
     player.stars.forEach(st => {
       const x = getLaneX(player, st.lane);
@@ -1030,10 +1619,7 @@
         ctx.textBaseline = 'middle';
         ctx.fillText('🚧', x, obs.y);
       } else if (obs.kind === 'rock') {
-        ctx.font = '30px serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('🪨', x, obs.y);
+        drawBoulder(ctx, x, obs.y, obs, player.vfxTime);
       } else {
         ctx.fillStyle = '#111827';
         ctx.strokeStyle = '#64748b';
@@ -1045,8 +1631,54 @@
       }
     });
 
+    const carX = getLaneX(player, player.visualLane);
+    const carY = getCarY(player);
+
+    // Target-lock reticle when incoming missile is targeting this car
+    if (player.missiles.some(m => m.dir === 'incoming')) {
+      drawTargetReticle(ctx, carX, carY, player.vfxTime);
+    }
+
     // Draw car
-    drawCar(ctx, player, getLaneX(player, player.visualLane), getCarY(player));
+    drawCar(ctx, player, carX, carY);
+
+    // Draw flying missiles
+    player.missiles.forEach(m => drawMissile(ctx, m, player.vfxTime));
+
+    // Draw shockwaves
+    player.shockwaves.forEach(sw => {
+      const alpha = Math.max(0, sw.life / sw.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = sw.lineWidth * (0.4 + 0.6 * alpha);
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Draw particles
+    player.particles.forEach(pt => drawParticle(ctx, pt));
+
+    // Frost screen vignette & hanging icicles when frozen
+    if (player.effects.freeze > 0) {
+      drawFrostVignette(ctx, w, h, player.effects.freeze, player.vfxTime);
+    }
+
+    // Screen flash overlay
+    if (player.screenFlash.alpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = player.screenFlash.alpha;
+      ctx.fillStyle = player.screenFlash.color;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    // Arcade attack banner
+    if (player.attackBanner) {
+      drawAttackBanner(ctx, w, player.attackBanner);
+    }
 
     // Draw floating texts
     player.floatTexts.forEach(ft => {
@@ -1065,6 +1697,335 @@
     ctx.restore();
   }
 
+  function drawBoulder(ctx, x, y, obs, t) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Sabotage glowing aura
+    if (obs.sabotage) {
+      const pulse = 0.7 + 0.3 * Math.sin(t * 14);
+      const aura = ctx.createRadialGradient(0, 0, 6, 0, 0, 30);
+      aura.addColorStop(0, `rgba(249, 115, 22, ${0.55 * pulse})`);
+      aura.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(2, 9, 19, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(obs.rot || 0);
+
+    // Faceted rock polygon
+    const pts = [
+      [-16, -6], [-8, -17], [7, -15], [17, -4],
+      [14, 11], [3, 17], [-11, 14], [-18, 5]
+    ];
+    ctx.beginPath();
+    pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+    ctx.closePath();
+    const rockGrad = ctx.createLinearGradient(-16, -16, 16, 16);
+    rockGrad.addColorStop(0, obs.sabotage ? '#7c6f64' : '#94a3b8');
+    rockGrad.addColorStop(0.55, obs.sabotage ? '#4b423c' : '#475569');
+    rockGrad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = rockGrad;
+    ctx.fill();
+    ctx.strokeStyle = obs.sabotage ? '#fb923c' : '#0f172a';
+    ctx.lineWidth = obs.sabotage ? 2 : 1.5;
+    ctx.stroke();
+
+    // Light highlight facet
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(-14, -5);
+    ctx.lineTo(-7, -14);
+    ctx.lineTo(5, -12);
+    ctx.lineTo(-2, -3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing magma cracks for sabotage boulders
+    if (obs.sabotage) {
+      ctx.strokeStyle = '#ff9f1c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-9, -6);
+      ctx.lineTo(-1, 1);
+      ctx.lineTo(9, -3);
+      ctx.moveTo(-1, 1);
+      ctx.lineTo(3, 11);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(15,23,42,0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-6, -4);
+      ctx.lineTo(2, 2);
+      ctx.lineTo(9, 6);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawTargetReticle(ctx, x, y, t) {
+    ctx.save();
+    ctx.translate(x, y);
+    const pulse = 1 + 0.1 * Math.sin(t * 22);
+    ctx.scale(pulse, pulse);
+
+    // Subtle red glow
+    const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, 52);
+    grad.addColorStop(0, 'rgba(239, 68, 68, 0)');
+    grad.addColorStop(0.75, 'rgba(239, 68, 68, 0.25)');
+    grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 52, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.rotate(t * 3.8);
+    ctx.strokeStyle = '#ff3b5c';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 38, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crosshair ticks
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -48);
+      ctx.lineTo(0, -28);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.font = '800 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#fecaca';
+    ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+    ctx.lineWidth = 3;
+    ctx.strokeText('LOCKED', 0, -46);
+    ctx.fillText('LOCKED', 0, -46);
+
+    ctx.restore();
+  }
+
+  function drawMissile(ctx, m, t) {
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    if (m.dir === 'incoming') {
+      ctx.rotate(Math.PI);
+    }
+
+    // Thruster flame behind rocket
+    const flameH = 22 + Math.sin(t * 60 + m.wobble) * 9;
+    const flameGrad = ctx.createLinearGradient(0, 14, 0, 14 + flameH);
+    flameGrad.addColorStop(0, '#ffffff');
+    flameGrad.addColorStop(0.28, '#fef08a');
+    flameGrad.addColorStop(0.65, '#f97316');
+    flameGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = flameGrad;
+    ctx.beginPath();
+    ctx.moveTo(-7, 14);
+    ctx.lineTo(0, 14 + flameH);
+    ctx.lineTo(7, 14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Stabilizing fins
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(-8, 6);
+    ctx.lineTo(-16, 17);
+    ctx.lineTo(-8, 15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(8, 6);
+    ctx.lineTo(16, 17);
+    ctx.lineTo(8, 15);
+    ctx.closePath();
+    ctx.fill();
+
+    // Metallic fuselage
+    const bodyGrad = ctx.createLinearGradient(-8, 0, 8, 0);
+    bodyGrad.addColorStop(0, '#64748b');
+    bodyGrad.addColorStop(0.45, '#f8fafc');
+    bodyGrad.addColorStop(1, '#334155');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.roundRect(-8, -10, 16, 26, 4);
+    ctx.fill();
+
+    // Glowing warhead band
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-8, -2, 16, 5);
+
+    // Red nose cone
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(-8, -9);
+    ctx.quadraticCurveTo(0, -30, 8, -9);
+    ctx.closePath();
+    ctx.fill();
+
+    // Gloss highlight
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(-2.5, -14, 1.8, 5, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawParticle(ctx, pt) {
+    const t = Math.max(0, pt.life / pt.maxLife);
+    ctx.save();
+    ctx.globalAlpha = pt.alpha * t;
+    ctx.translate(pt.x, pt.y);
+    ctx.rotate(pt.rot);
+    ctx.fillStyle = pt.color;
+    ctx.strokeStyle = pt.color;
+
+    if (pt.shape === 'circle' || pt.shape === 'smoke') {
+      const r = pt.shape === 'smoke' ? pt.size * (1.25 - 0.3 * t) : pt.size * (0.4 + 0.6 * t);
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(0.5, r), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pt.shape === 'shard') {
+      const s = pt.size;
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.52, 0);
+      ctx.lineTo(0, s);
+      ctx.lineTo(-s * 0.52, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else if (pt.shape === 'spark') {
+      ctx.lineWidth = Math.max(1.5, pt.size * 0.38);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-pt.size, 0);
+      ctx.lineTo(pt.size, 0);
+      ctx.stroke();
+    } else if (pt.shape === 'snow') {
+      const r = pt.size;
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(-r, 0);
+        ctx.lineTo(r, 0);
+        ctx.stroke();
+        ctx.rotate(Math.PI / 3);
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (pt.shape === 'hex') {
+      const s = pt.size;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        const px = Math.cos(a) * s;
+        const py = Math.sin(a) * s;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawFrostVignette(ctx, w, h, freezeTime, t) {
+    const fade = Math.min(1, freezeTime / 0.4);
+    ctx.save();
+    ctx.globalAlpha = fade;
+
+    // Icy radial border vignette
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, Math.min(w, h) * 0.25, w * 0.5, h * 0.5, Math.max(w, h) * 0.68);
+    grad.addColorStop(0, 'rgba(186, 230, 253, 0)');
+    grad.addColorStop(0.7, 'rgba(56, 189, 248, 0.16)');
+    grad.addColorStop(1, 'rgba(14, 165, 233, 0.48)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Translucent hanging icicles along top edge
+    const spikeW = 28;
+    const count = Math.ceil(w / spikeW);
+    for (let i = 0; i < count; i++) {
+      const sx = i * spikeW;
+      const sh = 18 + ((i * 19) % 24) + Math.sin(t * 4 + i) * 2;
+      const icGrad = ctx.createLinearGradient(sx, 0, sx, sh);
+      icGrad.addColorStop(0, 'rgba(224, 242, 254, 0.72)');
+      icGrad.addColorStop(1, 'rgba(56, 189, 248, 0.12)');
+      ctx.fillStyle = icGrad;
+      ctx.beginPath();
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx + spikeW * 0.5, sh);
+      ctx.lineTo(sx + spikeW, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawAttackBanner(ctx, w, banner) {
+    const elapsed = banner.maxLife - banner.life;
+    const enter = Math.min(1, elapsed / 0.16);
+    const exit = Math.min(1, banner.life / 0.25);
+    const alpha = Math.min(enter, exit);
+    const slideY = (1 - Math.pow(1 - enter, 3)) * 18 - (1 - exit) * 14;
+    const scale = 0.9 + 0.1 * Math.min(1, elapsed / 0.18);
+
+    const bw = Math.min(w - 28, 320);
+    const bh = 54;
+    const bx = (w - bw) / 2;
+    const by = 46 + slideY;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.translate(w / 2, by + bh / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-w / 2, -(by + bh / 2));
+
+    ctx.fillStyle = banner.bg;
+    ctx.strokeStyle = banner.border;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = banner.border;
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 17px Prompt, Kanit, sans-serif';
+    ctx.fillText(banner.text, w / 2, by + 20);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.font = '600 12px Prompt, Kanit, sans-serif';
+    ctx.fillText(banner.sub, w / 2, by + 39);
+
+    ctx.restore();
+  }
+
   function drawCar(ctx, player, x, y) {
     ctx.save();
     ctx.translate(x, y);
@@ -1073,20 +2034,40 @@
     const tilt = (player.lane - player.visualLane) * 0.25;
     ctx.rotate(tilt);
 
-    // Nitro flames behind car
+    // Nitro multi-layer plasma afterburner behind car
     if (player.effects.nitro > 0) {
-      ctx.fillStyle = '#ff6b00';
+      const flicker = Math.random() * 16;
+      const glow = ctx.createRadialGradient(0, 34, 4, 0, 38, 36);
+      glow.addColorStop(0, 'rgba(254, 240, 138, 0.75)');
+      glow.addColorStop(0.55, 'rgba(249, 115, 22, 0.35)');
+      glow.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.moveTo(-10, 26);
-      ctx.lineTo(0, 48 + Math.random() * 14);
-      ctx.lineTo(10, 26);
+      ctx.arc(0, 36, 36, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Outer orange flame
+      ctx.fillStyle = '#ea580c';
+      ctx.beginPath();
+      ctx.moveTo(-12, 26);
+      ctx.lineTo(0, 56 + flicker);
+      ctx.lineTo(12, 26);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = '#ffdd00';
+      // Mid gold flame
+      ctx.fillStyle = '#fde047';
       ctx.beginPath();
-      ctx.moveTo(-5, 26);
-      ctx.lineTo(0, 38 + Math.random() * 8);
-      ctx.lineTo(5, 26);
+      ctx.moveTo(-7, 26);
+      ctx.lineTo(0, 46 + flicker * 0.7);
+      ctx.lineTo(7, 26);
+      ctx.closePath();
+      ctx.fill();
+      // Core cyan-white plasma jet
+      ctx.fillStyle = '#e0f2fe';
+      ctx.beginPath();
+      ctx.moveTo(-3.5, 26);
+      ctx.lineTo(0, 36 + flicker * 0.45);
+      ctx.lineTo(3.5, 26);
       ctx.closePath();
       ctx.fill();
     }
@@ -1129,30 +2110,104 @@
     ctx.fillRect(-13, -30, 7, 4);
     ctx.fillRect(6, -30, 7, 4);
 
-    // Shield bubble
+    // Shield energy dome with counter-rotating rings
     if (player.effects.shield > 0) {
-      ctx.strokeStyle = 'rgba(110, 231, 183, 0.9)';
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
-      ctx.lineWidth = 3;
+      const pulse = 1 + 0.04 * Math.sin(player.vfxTime * 8);
+      const r = 38 * pulse;
+      const shGrad = ctx.createRadialGradient(-10, -14, 4, 0, 0, r);
+      shGrad.addColorStop(0, 'rgba(167, 243, 208, 0.35)');
+      shGrad.addColorStop(0.7, 'rgba(16, 185, 129, 0.16)');
+      shGrad.addColorStop(1, 'rgba(34, 211, 238, 0.38)');
+      ctx.fillStyle = shGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, 36, 0, Math.PI * 2);
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.strokeStyle = 'rgba(110, 231, 183, 0.95)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Counter-rotating dashed energy rings
+      ctx.save();
+      ctx.rotate(player.vfxTime * 2.4);
+      ctx.setLineDash([12, 10]);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.rotate(-player.vfxTime * 1.8);
+      ctx.setLineDash([8, 12]);
+      ctx.strokeStyle = 'rgba(167, 243, 208, 0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.setLineDash([]);
+
+      // Specular highlight arc
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 4, -Math.PI * 0.82, -Math.PI * 0.45);
       ctx.stroke();
     }
 
-    // Freeze ice block
+    // Crystalline ice prison when frozen
     if (player.effects.freeze > 0) {
-      ctx.fillStyle = 'rgba(125, 211, 252, 0.45)';
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 3;
+      const icePts = [
+        [-22, -32], [-6, -42], [12, -38], [26, -24],
+        [29, 4], [22, 32], [6, 40], [-16, 36],
+        [-28, 14], [-27, -14]
+      ];
       ctx.beginPath();
-      ctx.roundRect(-26, -36, 52, 72, 12);
+      icePts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.closePath();
+
+      const iceGrad = ctx.createLinearGradient(-26, -38, 26, 38);
+      iceGrad.addColorStop(0, 'rgba(224, 242, 254, 0.78)');
+      iceGrad.addColorStop(0.45, 'rgba(125, 211, 252, 0.48)');
+      iceGrad.addColorStop(1, 'rgba(2, 132, 199, 0.62)');
+      ctx.fillStyle = iceGrad;
       ctx.fill();
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 2.6;
       ctx.stroke();
-      ctx.font = '24px serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('🧊', 0, 0);
+
+      // Diagonal white specular streaks
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(-18, -28);
+      ctx.lineTo(-8, -32);
+      ctx.lineTo(-22, 10);
+      ctx.lineTo(-26, 4);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(4, -33);
+      ctx.lineTo(14, -30);
+      ctx.lineTo(-4, 30);
+      ctx.lineTo(-12, 28);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner frost cracks
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-10, -8);
+      ctx.lineTo(2, -1);
+      ctx.lineTo(14, -10);
+      ctx.moveTo(2, -1);
+      ctx.lineTo(7, 14);
+      ctx.moveTo(2, -1);
+      ctx.lineTo(-14, 16);
+      ctx.stroke();
     }
 
     ctx.restore();
