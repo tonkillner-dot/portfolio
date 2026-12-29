@@ -839,6 +839,10 @@ span {
     background: linear-gradient(135deg, #0b2239 0%, #114357 55%, #162238 100%);
 }
 
+.eng-racing-cover {
+    background: linear-gradient(135deg, #4b0f24 0%, #1c1e3f 50%, #093c6e 100%);
+}
+
 .onet-cover-badge {
     position: absolute;
     top: 14px;

@@ -164,10 +164,21 @@ document.addEventListener('DOMContentLoaded', () => {
             baseUses: 28,
             note: 'แบบฝึก 4 สเต็ปพร้อมตัวอย่างวิธีคิด (บวกลบ 32, คูณ 24, หาร 24, ระคน 20 ข้อ)',
             url: 'https://drive.google.com/file/d/1wzVnDj4zT4__5_ZEmZYKTTWCjKZ_cFk7/view?usp=sharing'
+        },
+        {
+            id: 'M-09',
+            title: 'ENGLISH NITRO: ซิ่งประลองคำศัพท์ ป.3',
+            category: 'เกมแข่งขัน 2 ผู้เล่น (คำศัพท์อังกฤษ)',
+            grade: 'ป.3',
+            createdDate: '29 ธ.ค. 2569',
+            baseUses: 15,
+            note: 'จำบัตรคำ 10 คำ ขับรถหลบสิ่งกีดขวาง ชนกล่องของขวัญ เลือกเล่นเองหรือโยนให้อีกฝั่งตอบ',
+            url: 'p3-eng-racing/index.html'
         }
     ];
 
     const SAMPLE_USAGE_LOGS = [
+        { timestamp: '29 ธ.ค. 2569 12:45', mediaId: 'M-09', mediaTitle: 'ENGLISH NITRO: ซิ่งประลองคำศัพท์ ป.3', role: 'ครู', detail: 'นายนภรัฐ อุดเต็น (ทดลองเปิดใช้เกมคำศัพท์ ป.3 แบ่ง 2 จอ)' },
         { timestamp: '11 ธ.ค. 2569 14:00', mediaId: 'M-08', mediaTitle: 'แบบฝึกหัดทบทวน การบวก ลบ คูณ หารทศนิยม (100 ข้อ)', role: 'นักเรียน', detail: 'นักเรียนชั้น ป.4 – ป.6 (ฝึกทบทวนทศนิยม 4 สเต็ป)' },
         { timestamp: '11 ธ.ค. 2569 10:15', mediaId: 'M-07', mediaTitle: 'ชุดสื่อเตรียมสอบ O-NET คณิตศาสตร์ ป.6', role: 'ครู', detail: 'นายนภรัฐ อุดเต็น (ใช้ติวเข้มโจทย์ปัญหา ป.6)' },
         { timestamp: '11 ธ.ค. 2569 09:40', mediaId: 'M-07', mediaTitle: 'ชุดสื่อเตรียมสอบ O-NET คณิตศาสตร์ ป.6', role: 'นักเรียน', detail: 'นักเรียนชั้น ป.6 (11 คน - ฝึกทำแบบฝึกทักษะ O-NET)' },

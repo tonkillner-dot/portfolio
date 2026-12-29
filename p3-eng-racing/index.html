@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="เกมแข่งรถคำศัพท์ภาษาอังกฤษ ป.3 แบ่งหน้าจอ 2 ผู้เล่น จำบัตรคำ 10 คำ หลบสิ่งกีดขวาง ชนกล่องของขวัญ เลือกเล่นเองหรือโยนให้อีกฝั่ง - จัดทำโดย ครูนภรัฐ">
+  <title>ENGLISH NITRO: ซิ่งประลองคำศัพท์ ป.3 | โดย ครูนภรัฐ</title>
+  <link rel="stylesheet" href="style.css?v=1.0">
+</head>
+<body>
+
+  <!-- Top Header Bar -->
+  <header class="game-header">
+    <div class="header-left">
+      <a href="../index.html" class="header-btn home-link" title="กลับหน้า Portfolio">← Portfolio</a>
+      <div class="brand-title">🏎️ ENGLISH NITRO: ซิ่งประลองคำศัพท์ ป.3 🚙</div>
+    </div>
+    <div class="creator-badge">
+      <span>จัดทำโดย:</span> <b>ครูนภรัฐ</b>
+    </div>
+    <div class="header-actions">
+      <button class="header-btn" id="btnSoundToggle" type="button">🔊 เสียง: เปิด</button>
+      <button class="header-btn" id="btnFullscreen" type="button" onclick="toggleFullscreen()">⛶ เต็มจอ</button>
+    </div>
+  </header>
+
+  <!-- Shared Race Progress Bar -->
+  <div class="shared-progress">
+    <span class="prog-label p1-label">P1</span>
+    <div class="progress-track">
+      <div class="progress-fill-p1" id="p1ProgFill"></div>
+      <div class="progress-fill-p2" id="p2ProgFill"></div>
+      <div class="progress-dot dot-p1" id="p1ProgDot" style="left: 0%;">🏎️</div>
+      <div class="progress-dot dot-p2" id="p2ProgDot" style="left: 0%;">🚙</div>
+      <div class="progress-flag">🏁 <span id="progTargetLabel">1,000 m</span></div>
+    </div>
+    <span class="prog-label p2-label">P2</span>
+  </div>
+
+  <!-- Split-Screen 2-Player Arena -->
+  <main class="game-arena">
+
+    <!-- Player 1 Side (Left / Red) -->
+    <section class="player-side side-p1" id="sideP1">
+      <!-- Top HUD -->
+      <div class="player-hud">
+        <div class="hud-top">
+          <div class="player-title p1-title">🏎️ ผู้เล่น 1 (สีแดง)</div>
+          <div class="score-pill">ถูก <b id="p1Correct">0</b> • ผิด <b id="p1Wrong">0</b></div>
+        </div>
+        <div class="hud-stats">
+          <span>ความเร็ว: <b id="p1Speed">0 km/h</b></span>
+          <span>ระยะทาง: <b id="p1Distance">0 / 1,000 m</b></span>
+        </div>
+        <!-- Energy Graph Bar (0-100% grants random item) -->
+        <div class="energy-bar-wrap">
+          <div class="energy-label">⭐ กราฟพลังงานรับไอเทม: <b id="p1EnergyText">0%</b></div>
+          <div class="energy-track">
+            <div class="energy-fill fill-p1" id="p1EnergyFill" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Item Inventory (4 slots) -->
+      <div class="item-rack" id="p1ItemRack">
+        <button class="item-slot empty" data-player="p1" data-slot="0" type="button">—</button>
+        <button class="item-slot empty" data-player="p1" data-slot="1" type="button">—</button>
+        <button class="item-slot empty" data-player="p1" data-slot="2" type="button">—</button>
+        <button class="item-slot empty" data-player="p1" data-slot="3" type="button">—</button>
+      </div>
+
+      <!-- Road Canvas Area -->
+      <div class="canvas-wrap" id="wrapP1">
+        <canvas id="canvasP1"></canvas>
+        <div class="effect-badges" id="p1Effects"></div>
+        <div class="pause-pill" id="p1PausePill" style="display: none;">⏸️ หยุดชั่วคราว</div>
+      </div>
+
+      <!-- Touch Controls -->
+      <div class="touch-controls">
+        <button class="steer-btn btn-left" id="p1LeftBtn" type="button">◀ ซ้าย</button>
+        <button class="steer-btn btn-right" id="p1RightBtn" type="button">ขวา ▶</button>
+      </div>
+    </section>
+
+    <!-- Center Divider -->
+    <div class="arena-divider">
+      <div class="divider-badge">VS</div>
+    </div>
+
+    <!-- Player 2 Side (Right / Blue) -->
+    <section class="player-side side-p2" id="sideP2">
+      <!-- Top HUD -->
+      <div class="player-hud">
+        <div class="hud-top">
+          <div class="player-title p2-title">🚙 ผู้เล่น 2 (สีน้ำเงิน)</div>
+          <div class="score-pill">ถูก <b id="p2Correct">0</b> • ผิด <b id="p2Wrong">0</b></div>
+        </div>
+        <div class="hud-stats">
+          <span>ความเร็ว: <b id="p2Speed">0 km/h</b></span>
+          <span>ระยะทาง: <b id="p2Distance">0 / 1,000 m</b></span>
+        </div>
+        <!-- Energy Graph Bar (0-100% grants random item) -->
+        <div class="energy-bar-wrap">
+          <div class="energy-label">⭐ กราฟพลังงานรับไอเทม: <b id="p2EnergyText">0%</b></div>
+          <div class="energy-track">
+            <div class="energy-fill fill-p2" id="p2EnergyFill" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Item Inventory (4 slots) -->
+      <div class="item-rack" id="p2ItemRack">
+        <button class="item-slot empty" data-player="p2" data-slot="0" type="button">—</button>
+        <button class="item-slot empty" data-player="p2" data-slot="1" type="button">—</button>
+        <button class="item-slot empty" data-player="p2" data-slot="2" type="button">—</button>
+        <button class="item-slot empty" data-player="p2" data-slot="3" type="button">—</button>
+      </div>
+
+      <!-- Road Canvas Area -->
+      <div class="canvas-wrap" id="wrapP2">
+        <canvas id="canvasP2"></canvas>
+        <div class="effect-badges" id="p2Effects"></div>
+        <div class="pause-pill" id="p2PausePill" style="display: none;">⏸️ หยุดชั่วคราว</div>
+      </div>
+
+      <!-- Touch Controls -->
+      <div class="touch-controls">
+        <button class="steer-btn btn-left" id="p2LeftBtn" type="button">◀ ซ้าย</button>
+        <button class="steer-btn btn-right" id="p2RightBtn" type="button">ขวา ▶</button>
+      </div>
+    </section>
+
+    <!-- Countdown Overlay -->
+    <div class="countdown-overlay" id="countdownOverlay" style="display: none;">
+      <div class="countdown-num" id="countdownNum">3</div>
+    </div>
+  </main>
+
+  <!-- Overlay 1: Setup Modal -->
+  <div class="overlay-screen" id="setupModal">
+    <div class="modal-dialog setup-dialog">
+      <div class="modal-title">🏁 ENGLISH NITRO ป.3</div>
+      <div class="modal-subtitle">เกมแข่งรถฝึกคำศัพท์ภาษาอังกฤษ 2 ผู้เล่น (หลบสิ่งกีดขวาง & ชนกล่องของขวัญ!)</div>
+
+      <div class="form-group">
+        <label class="form-label">📚 เลือกหมวดคำศัพท์ภาษาอังกฤษ ป.3:</label>
+        <div class="opt-grid cat-grid" id="categoryGrid">
+          <button class="opt-btn cat-btn active" data-cat="mix" type="button">🎲 สุ่มรวม<br><small>ทุกหมวด</small></button>
+          <button class="opt-btn cat-btn" data-cat="animals" type="button">🐾 สัตว์น่ารัก<br><small>Animals</small></button>
+          <button class="opt-btn cat-btn" data-cat="food" type="button">🍎 อาหาร/ผลไม้<br><small>Food</small></button>
+          <button class="opt-btn cat-btn" data-cat="school" type="button">🏫 โรงเรียน<br><small>School</small></button>
+          <button class="opt-btn cat-btn" data-cat="daily" type="button">🏠 กิจวัตร<br><small>Daily Life</small></button>
+          <button class="opt-btn cat-btn" data-cat="nature" type="button">🌳 ธรรมชาติ<br><small>Nature</small></button>
+        </div>
+      </div>
+
+      <div class="setup-two-col">
+        <div class="form-group">
+          <label class="form-label">🏁 ระยะทางเข้าเส้นชัย:</label>
+          <div class="opt-grid three-col">
+            <button class="opt-btn dist-btn" data-dist="600" type="button">600 m<br><small>เร็ว</small></button>
+            <button class="opt-btn dist-btn active" data-dist="1000" type="button">1,000 m<br><small>มาตรฐาน</small></button>
+            <button class="opt-btn dist-btn" data-dist="1500" type="button">1,500 m<br><small>ท้าทาย</small></button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">⏱️ เวลาจำบัตรคำ 10 คำ:</label>
+          <div class="opt-grid four-col">
+            <button class="opt-btn time-btn" data-time="30" type="button">30 วิ</button>
+            <button class="opt-btn time-btn active" data-time="45" type="button">45 วิ</button>
+            <button class="opt-btn time-btn" data-time="60" type="button">60 วิ</button>
+            <button class="opt-btn time-btn" data-time="0" type="button">ไม่จำกัด</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rules-box">
+        <div class="rules-title">🎮 วิธีการเล่นสุดมันส์:</div>
+        <div class="rule-item">1. <b>จำบัตรคำ 10 คำ:</b> ดูคำศัพท์ คำอ่าน และคำแปลก่อนเริ่มแข่ง (กดฟังเสียงได้!)</div>
+        <div class="rule-item">2. <b>ซิ่งหลบ & เก็บดาว:</b> ขับหลบกรวย/หิน และเก็บดาว ⭐ ให้กราฟเต็ม 100% เพื่อรับไอเทม</div>
+        <div class="rule-item">3. <b>ชนกล่องของขวัญ 🎁:</b> รถทั้งสองฝั่งจะหยุด! ผู้เก็บได้เลือกว่าจะ <b>"เล่นเอง"</b> หรือ <b>"โยนให้อีกฝั่งเล่น"</b></div>
+        <div class="rule-item">4. <b>วัดใจ 2 ขั้นตอน:</b> ตอบถูก = ได้ไอเทม + พุ่งไปข้างหน้า / ตอบผิด = โดนทำโทษ (แช่แข็ง / ช้า / ถอยหลัง)!</div>
+        <div class="rule-keys">⌨️ คีย์บอร์ด: P1 ใช้ <b>A / D</b> (ไอเทม <b>1–4</b>) • P2 ใช้ <b>← / →</b> (ไอเทม <b>7–0</b>) • มือถือ/จอสัมผัสแตะปุ่มได้เลย</div>
+      </div>
+
+      <button class="btn-primary-big" id="btnToFlashcards" type="button">📖 ดูบัตรคำศัพท์ 10 คำ</button>
+      <div class="modal-credit">จัดทำเพื่อการศึกษาโดย: <b>ครูนภรัฐ</b> โรงเรียนบ้านส้อเด่นพัฒนา</div>
+    </div>
+  </div>
+
+  <!-- Overlay 2: Flashcards Memorize Modal (10 words) -->
+  <div class="overlay-screen" id="flashcardModal" style="display: none;">
+    <div class="modal-dialog flashcard-dialog">
+      <div class="flashcard-header">
+        <div>
+          <div class="modal-title small">📖 จำบัตรคำศัพท์ 10 คำก่อนออกซิ่ง!</div>
+          <div class="modal-subtitle left" id="flashcardCatLabel">หมวด: สุ่มรวมทุกหมวด</div>
+        </div>
+        <div class="flashcard-controls">
+          <div class="timer-badge" id="flashTimerBadge">⏱️ 45 วิ</div>
+          <button class="header-btn speak-all-btn" id="btnSpeakAll" type="button">🔊 อ่านออกเสียงทั้ง 10 คำ</button>
+        </div>
+      </div>
+
+      <div class="flashcards-grid" id="flashcardsGrid">
+        <!-- 10 cards rendered dynamically -->
+      </div>
+
+      <div class="flashcard-footer">
+        <button class="header-btn" id="btnBackToSetup" type="button">← เปลี่ยนหมวด</button>
+        <button class="btn-primary-big inline" id="btnStartRace" type="button">🚦 จำได้แล้ว! เริ่มแข่งเลย!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Overlay 3: Gift Box 2-Step Duel Modal -->
+  <div class="overlay-screen" id="giftModal" style="display: none;">
+    <div class="modal-dialog gift-dialog" id="giftDialog">
+
+      <!-- Step 1: Decide play yourself or throw -->
+      <div id="giftStepDecide">
+        <div class="gift-banner" id="giftCollectorBanner">🎁 ผู้เล่น 1 เก็บกล่องของขวัญได้!</div>
+        <div class="step-tag">ขั้นที่ 1 จาก 2: เลือกกลยุทธ์!</div>
+        <div class="word-showcase">
+          <div class="word-en" id="decideWordEn">elephant</div>
+          <button class="speak-word-btn" id="btnSpeakDecide" type="button">🔊 ฟังเสียงคำอ่าน</button>
+        </div>
+        <p class="decide-hint">คุณจำคำนี้ได้ไหม? เลือกเลยว่าจะตอบเองหรือโยนไปแกล้งอีกฝั่ง!</p>
+        <div class="decide-btn-group">
+          <button class="decide-btn btn-self" id="btnPlaySelf" type="button">
+            <span class="decide-icon">🙋‍♂️</span>
+            <b>เล่นเอง!</b>
+            <small>ตอบถูกได้ไอเทม + บูสต์ / ผิดโดนทำโทษ</small>
+          </button>
+          <button class="decide-btn btn-throw" id="btnThrowOpponent" type="button">
+            <span class="decide-icon">😈</span>
+            <b>โยนให้อีกฝั่งเล่น!</b>
+            <small>อีกฝั่งผิดโดนทำโทษ / อีกฝั่งถูกได้ไอเทม</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- Step 2: Quiz (4 Thai meaning choices) -->
+      <div id="giftStepQuiz" style="display: none;">
+        <div class="quiz-top-bar">
+          <div class="gift-banner compact" id="quizResponderBanner">ตาของ ผู้เล่น 1 ตอบคำถาม!</div>
+          <div class="quiz-timer" id="quizTimer">10 วิ</div>
+        </div>
+        <div class="step-tag">ขั้นที่ 2 จาก 2: คำศัพท์นี้แปลว่าอะไร?</div>
+        <div class="word-showcase compact">
+          <div class="word-en" id="quizWordEn">elephant</div>
+          <button class="speak-word-btn" id="btnSpeakQuiz" type="button">🔊 ฟังเสียง</button>
+        </div>
+        <div class="quiz-choices-grid" id="quizChoicesGrid">
+          <!-- 4 choices generated dynamically -->
+        </div>
+      </div>
+
+      <!-- Step 3: Result & Reward / Penalty -->
+      <div id="giftStepResult" style="display: none;">
+        <div class="result-icon" id="resultIcon">🎉</div>
+        <div class="result-title" id="resultTitle">ตอบถูกต้อง!</div>
+        <div class="answer-reveal">
+          <span class="ans-emoji" id="ansEmoji">🐘</span>
+          <b id="ansWord">elephant</b>
+          <span class="ans-phonetic" id="ansPhonetic">(เอล-ละ-เฟินทฺ)</span>
+          <span class="ans-meaning">= <b id="ansMeaning">ช้าง</b></span>
+        </div>
+        <div class="result-effect-box" id="resultEffectBox">ได้รับไอเทม ซูเปอร์ไนโตร + พุ่งไปข้างหน้า +60 m!</div>
+        <div class="resume-hint" id="resumeHint">กำลังกลับเข้าสู่สนามแข่งใน 2 วินาที...</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Overlay 4: Finish Modal -->
+  <div class="overlay-screen" id="finishModal" style="display: none;">
+    <div class="modal-dialog finish-dialog">
+      <div class="winner-trophy">🏆</div>
+      <div class="winner-title" id="winnerTitle">ผู้เล่น 1 (สีแดง) ชนะเลิศ!</div>
+      <div class="finish-stats">
+        <div class="finish-stat-row">
+          <span>⏱️ เวลาแข่งขัน:</span>
+          <b id="finishTime">0 วินาที</b>
+        </div>
+        <div class="finish-stat-row">
+          <span>🏎️ ผู้เล่น 1 (สีแดง):</span>
+          <b id="finishP1">0 m | ถูก 0 • ผิด 0</b>
+        </div>
+        <div class="finish-stat-row">
+          <span>🚙 ผู้เล่น 2 (สีน้ำเงิน):</span>
+          <b id="finishP2">0 m | ถูก 0 • ผิด 0</b>
+        </div>
+      </div>
+      <div class="finish-actions">
+        <button class="header-btn finish-sub-btn" id="btnReviewCards" type="button">📖 ทบทวนคำศัพท์</button>
+        <button class="btn-primary-big inline" id="btnPlayAgain" type="button">🔁 แข่งใหม่ (คำชุดเดิม)</button>
+        <button class="header-btn finish-sub-btn" id="btnNewCategory" type="button">⚙️ เลือกหมวดใหม่</button>
+      </div>
+      <div class="modal-credit">จัดทำเพื่อการศึกษาโดย: <b>ครูนภรัฐ</b></div>
+    </div>
+  </div>
+
+  <script>
+    function toggleFullscreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+  </script>
+  <script src="vocab.js?v=1.0"></script>
+  <script src="sound.js?v=1.0"></script>
+  <script src="game.js?v=1.0"></script>
+</body>
+</html>
