@@ -174,10 +174,21 @@ document.addEventListener('DOMContentLoaded', () => {
             baseUses: 15,
             note: 'จำบัตรคำ 10 คำ ขับรถหลบสิ่งกีดขวาง ชนกล่องของขวัญ เลือกเล่นเองหรือโยนให้อีกฝั่งตอบ',
             url: 'p3-eng-racing/index.html'
+        },
+        {
+            id: 'M-10',
+            title: 'Vocab Turbo Duel: แข่งรถคำศัพท์ 2 ฝั่ง',
+            category: 'เกมแข่งขัน 2 ผู้เล่น (คำศัพท์อังกฤษ)',
+            grade: 'ป.1 – ป.6',
+            createdDate: '29 ธ.ค. 2569',
+            baseUses: 15,
+            note: 'เกมแข่งรถคำศัพท์จอสัมผัส 2 ฝั่ง (ป.1–ป.3 / ป.4–ป.6) ต่างคนต่างซิ่ง พร้อมกล่องของขวัญและกล่องวัดใจ',
+            url: 'https://tonkillner-dot.github.io/vocab-turbo-duel/'
         }
     ];
 
     const SAMPLE_USAGE_LOGS = [
+        { timestamp: '29 ธ.ค. 2569 13:20', mediaId: 'M-10', mediaTitle: 'Vocab Turbo Duel: แข่งรถคำศัพท์ 2 ฝั่ง', role: 'ครู', detail: 'นายนภรัฐ อุดเต็น (ทดลองเปิดใช้เกมแข่งรถคำศัพท์ 2 ฝั่ง ป.1–ป.6)' },
         { timestamp: '29 ธ.ค. 2569 12:45', mediaId: 'M-09', mediaTitle: 'ENGLISH NITRO: ซิ่งประลองคำศัพท์ ป.3', role: 'ครู', detail: 'นายนภรัฐ อุดเต็น (ทดลองเปิดใช้เกมคำศัพท์ ป.3 แบ่ง 2 จอ)' },
         { timestamp: '11 ธ.ค. 2569 14:00', mediaId: 'M-08', mediaTitle: 'แบบฝึกหัดทบทวน การบวก ลบ คูณ หารทศนิยม (100 ข้อ)', role: 'นักเรียน', detail: 'นักเรียนชั้น ป.4 – ป.6 (ฝึกทบทวนทศนิยม 4 สเต็ป)' },
         { timestamp: '11 ธ.ค. 2569 10:15', mediaId: 'M-07', mediaTitle: 'ชุดสื่อเตรียมสอบ O-NET คณิตศาสตร์ ป.6', role: 'ครู', detail: 'นายนภรัฐ อุดเต็น (ใช้ติวเข้มโจทย์ปัญหา ป.6)' },

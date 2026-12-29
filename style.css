@@ -843,6 +843,10 @@ span {
     background: linear-gradient(135deg, #4b0f24 0%, #1c1e3f 50%, #093c6e 100%);
 }
 
+.vocab-turbo-cover {
+    background: linear-gradient(135deg, #0f2b46 0%, #164e63 50%, #7c2d12 100%);
+}
+
 .onet-cover-badge {
     position: absolute;
     top: 14px;
