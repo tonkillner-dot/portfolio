@@ -24,6 +24,7 @@
   let phase = 'setup'; // setup | memorize | countdown | racing | gift_decide | gift_quiz | gift_result | finished
   let roundWords = [];
   let giftWordDeck = [];
+  let normalGiftsSincePrank = 0;
   let raceElapsedSec = 0;
   let lastFrameTime = 0;
   let memorizeTimerId = null;
@@ -39,7 +40,8 @@
   let activeGift = {
     collectorKey: null,
     responderKey: null,
-    wordObj: null
+    wordObj: null,
+    giftKind: 'normal'
   };
 
   function createPlayerState(key, label, color, accent) {
@@ -124,6 +126,19 @@
       giftWordDeck = shuffleArray(roundWords.slice());
     }
     return giftWordDeck.pop() || roundWords[0];
+  }
+
+  function pickGiftKind() {
+    if (normalGiftsSincePrank < 2) {
+      normalGiftsSincePrank++;
+      return 'normal';
+    }
+    if (normalGiftsSincePrank >= 4 || Math.random() < 0.3) {
+      normalGiftsSincePrank = 0;
+      return 'prank';
+    }
+    normalGiftsSincePrank++;
+    return 'normal';
   }
 
   function clearDecideTimer() {
@@ -453,11 +468,13 @@
         const def = ITEM_DEFS[itemId];
         btn.classList.remove('empty');
         btn.classList.add('filled');
+        btn.dataset.item = itemId;
         btn.textContent = `${def.icon} ${def.name}`;
         btn.title = `กดเพื่อใช้ ${def.name}`;
       } else {
         btn.classList.remove('filled');
         btn.classList.add('empty');
+        delete btn.dataset.item;
         btn.textContent = '—';
         btn.title = 'ช่องไอเทมว่าง';
       }
@@ -790,6 +807,7 @@
     if (quizTimerId) clearInterval(quizTimerId);
     if (countdownTimerId) clearInterval(countdownTimerId);
     giftWordDeck = [];
+    normalGiftsSincePrank = 0;
 
     el.setupModal.style.display = 'none';
     el.flashcardModal.style.display = 'none';
@@ -870,9 +888,8 @@
     overlay.style.display = 'flex';
   }
 
-  function triggerGiftBox(collectorKey) {
+  function triggerGiftBox(collectorKey, giftKind = 'normal') {
     if (phase !== 'racing') return;
-    phase = 'gift_decide';
     sound.playGiftPickup();
     setPausePills(false);
 
@@ -884,17 +901,27 @@
     activeGift = {
       collectorKey,
       responderKey: null,
-      wordObj
+      wordObj,
+      giftKind
     };
 
+    // Normal golden gift box -> instant vocab quiz so students practice more!
+    if (giftKind !== 'prank') {
+      speakEnglishWord(wordObj.word);
+      startGiftQuiz(collectorKey);
+      return;
+    }
+
+    // Rare purple prank box -> 5-second strategy choice (play self or throw to opponent)
+    phase = 'gift_decide';
     const overlay = getGiftOverlay(collectorKey);
     overlay.innerHTML = `
-      <div class="side-gift-card">
+      <div class="side-gift-card prank-decide">
         <div class="quiz-top-bar">
-          <div class="gift-banner compact ${collectorKey}">🎁 เก็บกล่องของขวัญ!</div>
+          <div class="gift-banner compact prank">😈 กล่องพิเศษ! โยนแกล้งเพื่อนได้!</div>
           <div class="quiz-timer" id="sideDecideTimer">5 วิ</div>
         </div>
-        <div class="step-tag">ขั้นที่ 1 จาก 2: เลือกกลยุทธ์ที่ฝั่งของคุณ</div>
+        <div class="step-tag">กล่องหายาก! เลือกเล่นเอง หรือโยนไปแกล้งคู่แข่ง!</div>
         <div class="word-showcase">
           <div class="word-en">${escapeHtml(wordObj.word)}</div>
           <button class="speak-word-btn" id="btnSideSpeakDecide" type="button">🔊 ฟังเสียงคำอ่าน</button>
@@ -951,9 +978,9 @@
 
     renderWaitOverlay(
       oppKey,
-      '⏳',
-      `รอ ${collector.label} ตัดสินใจ...`,
-      `${collector.label} เก็บกล่องของขวัญได้! กำลังเลือกว่าจะเล่นเองหรือโยนคำศัพท์มาให้คุณ`
+      '😈',
+      `${collector.label} ได้กล่องวัดใจ!`,
+      `${collector.label} กำลังเลือกว่าจะเล่นเอง หรือโยนคำศัพท์มาแกล้งคุณ!`
     );
 
     speakEnglishWord(wordObj.word);
@@ -968,17 +995,26 @@
     const watcherKey = getOpponentKey(responderKey);
     const wordObj = activeGift.wordObj;
     const isThrown = responderKey !== activeGift.collectorKey;
+    const isPrankBox = activeGift.giftKind === 'prank';
+
+    const bannerText = isThrown
+      ? '😈 โดนโยนคำศัพท์มา! ตาคุณตอบ!'
+      : (isPrankBox ? '🙋‍♂️ ตาคุณตอบคำถาม!' : '🎁 ตอบคำศัพท์รับรางวัล!');
+    const stepText = (isThrown || isPrankBox)
+      ? 'ขั้นที่ 2 จาก 2: คำศัพท์นี้แปลว่าอะไร?'
+      : 'คำศัพท์นี้แปลว่าอะไร? (ตอบถูกได้ไอเทม +40m!)';
+    const bannerClass = isThrown ? 'thrown-banner' : responderKey;
 
     const overlay = getGiftOverlay(responderKey);
     overlay.innerHTML = `
       <div class="side-gift-card ${isThrown ? 'thrown' : ''}">
         <div class="quiz-top-bar">
-          <div class="gift-banner compact ${isThrown ? 'thrown-banner' : responderKey}">
-            ${isThrown ? '😈 โดนโยนคำศัพท์มา! ตาคุณตอบ!' : '🙋‍♂️ ตาคุณตอบคำถาม!'}
+          <div class="gift-banner compact ${bannerClass}">
+            ${bannerText}
           </div>
           <div class="quiz-timer" id="sideQuizTimer">10 วิ</div>
         </div>
-        <div class="step-tag">ขั้นที่ 2 จาก 2: คำศัพท์นี้แปลว่าอะไร?</div>
+        <div class="step-tag">${stepText}</div>
         <div class="word-showcase compact">
           <div class="word-en">${escapeHtml(wordObj.word)}</div>
           <button class="speak-word-btn" id="btnSideSpeakQuiz" type="button">🔊 ฟังเสียง</button>
@@ -1246,12 +1282,12 @@
       player.spawnStarTimer = 1.9 + Math.random() * 1.1;
     }
 
-    // Spawn gift boxes (triggers 2-step English challenge)
+    // Spawn gift boxes (mostly instant vocab quiz; rare prank box lets you throw!)
     player.spawnGiftTimer -= dt;
     if (player.spawnGiftTimer <= 0 && player.speed > 5) {
       const ln = Math.floor(Math.random() * 3);
       // Avoid placing right inside existing obstacle y range
-      player.gifts.push({ lane: ln, y: -55, pulse: Math.random() * Math.PI * 2 });
+      player.gifts.push({ lane: ln, y: -55, pulse: Math.random() * Math.PI * 2, kind: pickGiftKind() });
       player.spawnGiftTimer = 7.2 + Math.random() * 2.2;
     }
 
@@ -1325,8 +1361,8 @@
       const gx = getLaneX(player, g.lane);
       if (Math.abs(gx - carX) < 44 && Math.abs(g.y - carY) < 48) {
         player.gifts.splice(i, 1);
-        triggerGiftBox(player.key);
-        return; // Pause immediately for gift duel
+        triggerGiftBox(player.key, g.kind || 'normal');
+        return; // Pause immediately for gift challenge
       }
     }
 
@@ -1507,32 +1543,98 @@
       ctx.translate((Math.random() - 0.5) * mag * 2, (Math.random() - 0.5) * mag * 2);
     }
 
-    // Grass shoulders
-    ctx.fillStyle = '#183d3d';
-    ctx.fillRect(0, 0, w, h);
-
     const { roadLeft, roadRight, roadWidth, laneWidth } = getRoadBounds(player);
-
-    // Asphalt road
-    ctx.fillStyle = '#252a3d';
-    ctx.fillRect(roadLeft, 0, roadWidth, h);
-
-    // Red-white racing curbs
-    const curbW = 7;
+    const curbW = 9;
     const stripeH = 30;
     const offset = player.roadScroll % (stripeH * 2);
-    for (let y = -stripeH * 2 + offset; y < h + stripeH; y += stripeH) {
-      const isRed = Math.floor((y - offset) / stripeH) % 2 === 0;
-      ctx.fillStyle = isRed ? '#ef4444' : '#f8fafc';
-      ctx.fillRect(roadLeft - curbW, y, curbW, stripeH);
-      ctx.fillRect(roadRight, y, curbW, stripeH);
+
+    // Rich emerald grass shoulders with alternating mowing stripes
+    const grassGrad = ctx.createLinearGradient(0, 0, w, 0);
+    grassGrad.addColorStop(0, '#0a2922');
+    grassGrad.addColorStop(0.14, '#134e3e');
+    grassGrad.addColorStop(0.5, '#134e3e');
+    grassGrad.addColorStop(0.86, '#134e3e');
+    grassGrad.addColorStop(1, '#0a2922');
+    ctx.fillStyle = grassGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    const grassBandH = 60;
+    const grassOffset = (player.roadScroll * 1.0) % (grassBandH * 2);
+    ctx.fillStyle = 'rgba(110, 231, 183, 0.065)';
+    for (let y = -grassBandH * 2 + grassOffset; y < h + grassBandH; y += grassBandH * 2) {
+      ctx.fillRect(0, y, w, grassBandH);
     }
 
-    // Lane dashed dividers
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    // Multi-stop shaded racing asphalt
+    const roadGrad = ctx.createLinearGradient(roadLeft, 0, roadRight, 0);
+    roadGrad.addColorStop(0, '#181e2e');
+    roadGrad.addColorStop(0.15, '#252f47');
+    roadGrad.addColorStop(0.5, '#2a3552');
+    roadGrad.addColorStop(0.85, '#252f47');
+    roadGrad.addColorStop(1, '#181e2e');
+    ctx.fillStyle = roadGrad;
+    ctx.fillRect(roadLeft, 0, roadWidth, h);
+
+    // Subtle darker tire-wear tracks inside each lane
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.24)';
+    for (let ln = 0; ln < 3; ln++) {
+      const cx = roadLeft + laneWidth * (ln + 0.5);
+      const trackSpread = Math.min(18, laneWidth * 0.2);
+      ctx.fillRect(cx - trackSpread - 4, 0, 8, h);
+      ctx.fillRect(cx + trackSpread - 4, 0, 8, h);
+    }
+
+    // Crisp 3D-shaded red-white racing curbs + inner shadow
+    for (let y = -stripeH * 2 + offset; y < h + stripeH; y += stripeH) {
+      const isRed = Math.floor((y - offset) / stripeH) % 2 === 0;
+      ctx.fillStyle = isRed ? '#e11d48' : '#f1f5f9';
+      ctx.fillRect(roadLeft - curbW, y, curbW, stripeH);
+      ctx.fillRect(roadRight, y, curbW, stripeH);
+      // 3D curb bevel highlight / shadow
+      ctx.fillStyle = isRed ? 'rgba(255, 190, 200, 0.28)' : 'rgba(255, 255, 255, 0.5)';
+      ctx.fillRect(roadLeft - curbW, y, 2.5, stripeH);
+      ctx.fillRect(roadRight + curbW - 2.5, y, 2.5, stripeH);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(roadLeft - 2, y, 2, stripeH);
+      ctx.fillRect(roadRight, y, 2, stripeH);
+    }
+
+    // Bright outer white track edge lines
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+    ctx.fillRect(roadLeft + 3, 0, 3, h);
+    ctx.fillRect(roadRight - 6, 0, 3, h);
+
+    // Subtle distance markers painted on asphalt every 200m
+    const carYForMarks = getCarY(player);
+    for (let m = 200; m < CONFIG.targetDistance; m += 200) {
+      const markerY = carYForMarks - (m - player.distance) * 10.5;
+      if (markerY > -40 && markerY < h + 40) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.fillRect(roadLeft + 8, markerY - 2, roadWidth - 16, 4);
+        ctx.font = '800 18px "Chakra Petch", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.fillText(`${m} m`, roadLeft + roadWidth * 0.5, markerY - 14);
+        ctx.restore();
+      }
+    }
+
+    // Checkered Finish Line when near targetDistance
+    const finishY = carYForMarks - (CONFIG.targetDistance - player.distance) * 10.5;
+    if (finishY > -50 && finishY < h + 50) {
+      drawFinishLine(ctx, roadLeft, roadWidth, finishY);
+    }
+
+    // Softly glowing dashed lane dividers
+    ctx.save();
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
     ctx.lineWidth = 3;
-    ctx.setLineDash([24, 24]);
-    ctx.lineDashOffset = -player.roadScroll * 0.8;
+    ctx.shadowColor = 'rgba(255, 255, 255, 0.25)';
+    ctx.shadowBlur = 4;
+    ctx.setLineDash([26, 26]);
+    ctx.lineDashOffset = -player.roadScroll * 0.85;
     for (let ln = 1; ln <= 2; ln++) {
       const lx = roadLeft + laneWidth * ln;
       ctx.beginPath();
@@ -1541,6 +1643,10 @@
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    ctx.restore();
+
+    // Roadside scenery (trees & glowing light poles)
+    drawRoadsideScenery(ctx, player, roadLeft, roadRight, curbW, w, h);
 
     // Nitro high-speed edge streaks
     if (player.effects.nitro > 0) {
@@ -1583,51 +1689,25 @@
       }
     });
 
-    // Draw stars
+    // Draw custom vector energy stars
     player.stars.forEach(st => {
-      const x = getLaneX(player, st.lane);
-      ctx.font = '26px serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('⭐', x, st.y);
+      drawStar(ctx, getLaneX(player, st.lane), st.y, player.vfxTime);
     });
 
-    // Draw gift boxes with glowing golden halo
+    // Draw custom vector gift boxes (golden normal vs rare purple prank box)
     player.gifts.forEach(g => {
-      const x = getLaneX(player, g.lane);
-      const r = 22 + Math.sin(g.pulse) * 4;
-      const grad = ctx.createRadialGradient(x, g.y, 4, x, g.y, r);
-      grad.addColorStop(0, 'rgba(255, 215, 0, 0.85)');
-      grad.addColorStop(1, 'rgba(255, 190, 11, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(x, g.y, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.font = '32px serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('🎁', x, g.y);
+      drawGiftBox(ctx, getLaneX(player, g.lane), g.y, g, player.vfxTime);
     });
 
-    // Draw obstacles
+    // Draw custom vector obstacles
     player.obstacles.forEach(obs => {
       const x = getLaneX(player, obs.lane);
       if (obs.kind === 'cone') {
-        ctx.font = '30px serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('🚧', x, obs.y);
+        drawCone(ctx, x, obs.y);
       } else if (obs.kind === 'rock') {
         drawBoulder(ctx, x, obs.y, obs, player.vfxTime);
       } else {
-        ctx.fillStyle = '#111827';
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(x, obs.y, 16, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        drawTire(ctx, x, obs.y);
       }
     });
 
@@ -1694,6 +1774,398 @@
       ctx.restore();
     });
 
+    ctx.restore();
+  }
+
+  function drawRoadsideScenery(ctx, player, roadLeft, roadRight, curbW, w, h) {
+    const spacing = 145;
+    const worldPx = player.distance * 10.5;
+    const baseOffset = worldPx % spacing;
+    const startIdx = Math.floor(worldPx / spacing);
+    const leftEdge = Math.max(8, (roadLeft - curbW) * 0.5);
+    const rightEdge = Math.min(w - 8, roadRight + curbW + (w - roadRight - curbW) * 0.5);
+
+    for (let k = -1; k < Math.ceil(h / spacing) + 2; k++) {
+      const y = k * spacing + baseOffset;
+      const slotId = startIdx - k;
+      const isLamp = Math.abs(slotId) % 2 === 0;
+
+      if (isLamp) {
+        // Track light poles + soft light spill
+        [
+          { x: roadLeft - curbW - 4, dir: 1 },
+          { x: roadRight + curbW + 4, dir: -1 }
+        ].forEach(({ x, dir }) => {
+          const spillX = x + dir * 24;
+          const spill = ctx.createRadialGradient(spillX, y, 2, spillX, y, 42);
+          spill.addColorStop(0, player.key === 'p1' ? 'rgba(255, 225, 160, 0.2)' : 'rgba(186, 230, 253, 0.22)');
+          spill.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = spill;
+          ctx.beginPath();
+          ctx.arc(spillX, y, 42, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#64748b';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + dir * 10, y);
+          ctx.stroke();
+
+          ctx.fillStyle = player.key === 'p1' ? '#fde68a' : '#e0f2fe';
+          ctx.beginPath();
+          ctx.arc(x + dir * 10, y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else {
+        // Lush layered vector trees on shoulders
+        const drawTree = (tx, ty) => {
+          const r = Math.min(18, Math.max(10, (roadLeft - curbW) * 0.42));
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+          ctx.beginPath();
+          ctx.arc(tx + 4, ty + 5, r * 0.96, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#065f46';
+          ctx.beginPath();
+          ctx.arc(tx, ty, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#10b981';
+          ctx.beginPath();
+          ctx.arc(tx - r * 0.22, ty - r * 0.22, r * 0.68, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#6ee7b7';
+          ctx.beginPath();
+          ctx.arc(tx - r * 0.32, ty - r * 0.32, r * 0.32, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        if (roadLeft - curbW >= 18) drawTree(leftEdge, y);
+        if (w - (roadRight + curbW) >= 18) drawTree(rightEdge, y);
+      }
+    }
+  }
+
+  function drawFinishLine(ctx, roadLeft, roadWidth, y) {
+    const sq = 14;
+    const cols = Math.ceil(roadWidth / sq);
+    ctx.save();
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < cols; col++) {
+        const rx = roadLeft + col * sq;
+        const rw = Math.min(sq, roadLeft + roadWidth - rx);
+        ctx.fillStyle = (row + col) % 2 === 0 ? '#f8fafc' : '#0f172a';
+        ctx.fillRect(rx, y - sq + row * sq, rw, sq);
+      }
+    }
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(roadLeft + roadWidth * 0.5 - 56, y - 34, 112, 20, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.font = '800 12px "Chakra Petch", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('🏁 FINISH', roadLeft + roadWidth * 0.5, y - 24);
+    ctx.restore();
+  }
+
+  function drawStar(ctx, x, y, t) {
+    ctx.save();
+    ctx.translate(x, y);
+    const pulse = 1 + 0.1 * Math.sin(t * 7);
+
+    // Golden glow aura
+    const glow = ctx.createRadialGradient(0, 0, 3, 0, 0, 26 * pulse);
+    glow.addColorStop(0, 'rgba(254, 240, 138, 0.78)');
+    glow.addColorStop(0.55, 'rgba(251, 191, 36, 0.25)');
+    glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Orbiting mini sparkles
+    for (let i = 0; i < 2; i++) {
+      const a = t * 4 + i * Math.PI;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 18, Math.sin(a) * 14, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.rotate(Math.sin(t * 3.5) * 0.22);
+    ctx.scale(pulse, pulse);
+
+    // Glossy 5-point gold star
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 15 : 6.8;
+      const a = (i * Math.PI) / 5 - Math.PI / 2;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    const starGrad = ctx.createLinearGradient(-12, -14, 12, 14);
+    starGrad.addColorStop(0, '#fffbeb');
+    starGrad.addColorStop(0.35, '#fde047');
+    starGrad.addColorStop(0.75, '#f59e0b');
+    starGrad.addColorStop(1, '#b45309');
+    ctx.fillStyle = starGrad;
+    ctx.fill();
+    ctx.strokeStyle = '#fff7ed';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Inner specular highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.beginPath();
+    ctx.arc(-3, -4, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawGiftBox(ctx, x, y, g, t) {
+    const isPrank = g.kind === 'prank';
+    const bobY = Math.sin(g.pulse) * 3.5;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+    ctx.beginPath();
+    ctx.ellipse(0, 20, 18 - bobY * 0.4, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(0, bobY);
+
+    if (isPrank) {
+      // Pulsing neon purple-magenta halo + electric arcs
+      const r = 34 + Math.sin(t * 10) * 5;
+      const grad = ctx.createRadialGradient(0, 0, 5, 0, 0, r);
+      grad.addColorStop(0, 'rgba(192, 132, 252, 0.85)');
+      grad.addColorStop(0.55, 'rgba(168, 85, 247, 0.35)');
+      grad.addColorStop(1, 'rgba(236, 72, 153, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < 3; i++) {
+        const a = t * 5 + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 18, Math.sin(a) * 18);
+        ctx.lineTo(Math.cos(a + 0.35) * 26, Math.sin(a + 0.35) * 26);
+        ctx.lineTo(Math.cos(a + 0.1) * 31, Math.sin(a + 0.1) * 31);
+        ctx.stroke();
+      }
+    } else {
+      // Rotating golden sunburst rays behind normal reward box
+      const r = 30 + Math.sin(g.pulse) * 3;
+      const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, r);
+      grad.addColorStop(0, 'rgba(254, 240, 138, 0.85)');
+      grad.addColorStop(0.55, 'rgba(251, 191, 36, 0.3)');
+      grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.rotate(t * 1.3);
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.25)';
+      for (let i = 0; i < 8; i++) {
+        ctx.rotate(Math.PI / 4);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-4, -29);
+        ctx.lineTo(4, -29);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Box base
+    const boxGrad = ctx.createLinearGradient(-15, -10, 15, 16);
+    if (isPrank) {
+      boxGrad.addColorStop(0, '#c084fc');
+      boxGrad.addColorStop(0.5, '#7e22ce');
+      boxGrad.addColorStop(1, '#3b0764');
+    } else {
+      boxGrad.addColorStop(0, '#ff6b7a');
+      boxGrad.addColorStop(0.5, '#e11d48');
+      boxGrad.addColorStop(1, '#881337');
+    }
+    ctx.fillStyle = boxGrad;
+    ctx.beginPath();
+    ctx.roundRect(-15, -7, 30, 24, 5);
+    ctx.fill();
+    ctx.strokeStyle = isPrank ? '#f0abfc' : '#fde68a';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Box lid
+    ctx.fillStyle = isPrank ? '#9333ea' : '#f43f5e';
+    ctx.beginPath();
+    ctx.roundRect(-17, -14, 34, 9, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Metallic ribbon cross
+    const ribColor = isPrank ? '#22d3ee' : '#fde047';
+    ctx.fillStyle = ribColor;
+    ctx.fillRect(-3.5, -14, 7, 31);
+    ctx.fillRect(-15, 2, 30, 5.5);
+
+    // Ribbon bow loops on top
+    ctx.strokeStyle = ribColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(-6, -18, 6, 4, -0.45, 0, Math.PI * 2);
+    ctx.ellipse(6, -18, 6, 4, 0.45, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, -16, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glossy specular highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.fillRect(-12, -4, 4, 16);
+
+    // Floating pill badge on rare prank box
+    if (isPrank) {
+      ctx.fillStyle = 'rgba(59, 7, 100, 0.94)';
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-28, -39, 56, 17, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '800 9.5px Prompt, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#f5d0fe';
+      ctx.fillText('😈 โยนได้!', 0, -30.5);
+    }
+
+    ctx.restore();
+  }
+
+  function drawCone(ctx, x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    // Cast shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(3, 13, 18, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Orange base plate
+    ctx.fillStyle = '#c2410c';
+    ctx.beginPath();
+    ctx.roundRect(-16, 6, 32, 10, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#7c2d12';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // Tapered shaded cone body
+    const cGrad = ctx.createLinearGradient(-11, 0, 11, 0);
+    cGrad.addColorStop(0, '#fb923c');
+    cGrad.addColorStop(0.5, '#f97316');
+    cGrad.addColorStop(1, '#c2410c');
+    ctx.fillStyle = cGrad;
+    ctx.beginPath();
+    ctx.moveTo(-12, 10);
+    ctx.lineTo(-3.5, -16);
+    ctx.lineTo(3.5, -16);
+    ctx.lineTo(12, 10);
+    ctx.closePath();
+    ctx.fill();
+    // 2 crisp white reflective bands
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(-6.2, -7);
+    ctx.lineTo(6.2, -7);
+    ctx.lineTo(7.4, -2.5);
+    ctx.lineTo(-7.4, -2.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-9, 2);
+    ctx.lineTo(9, 2);
+    ctx.lineTo(10.2, 6);
+    ctx.lineTo(-10.2, 6);
+    ctx.closePath();
+    ctx.fill();
+    // Rounded tip
+    ctx.fillStyle = '#fdba74';
+    ctx.beginPath();
+    ctx.ellipse(0, -16, 3.6, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTire(ctx, x, y) {
+    ctx.save();
+    ctx.translate(x, y);
+    // Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(3, 6, 19, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Rubber outer tire
+    const tGrad = ctx.createRadialGradient(-5, -5, 4, 0, 0, 18);
+    tGrad.addColorStop(0, '#334155');
+    tGrad.addColorStop(0.75, '#0f172a');
+    tGrad.addColorStop(1, '#020617');
+    ctx.fillStyle = tGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+    // Red-white racing barrier accent arcs
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(0, 0, 14.5, 0, Math.PI * 0.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 14.5, Math.PI, Math.PI * 1.5);
+    ctx.stroke();
+    ctx.strokeStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(0, 0, 14.5, Math.PI * 0.5, Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 14.5, Math.PI * 1.5, Math.PI * 2);
+    ctx.stroke();
+    // Radial tread notches
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 15, Math.sin(a) * 15);
+      ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18);
+      ctx.stroke();
+    }
+    // Center bore & rim highlight
+    ctx.fillStyle = '#020617';
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -2072,43 +2544,148 @@
       ctx.fill();
     }
 
-    // Shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    // Dual warm-white headlight cones illuminating the road ahead
+    const beamGrad = ctx.createLinearGradient(0, -30, 0, -112);
+    beamGrad.addColorStop(0, 'rgba(254, 249, 195, 0.3)');
+    beamGrad.addColorStop(1, 'rgba(254, 249, 195, 0)');
+    ctx.fillStyle = beamGrad;
     ctx.beginPath();
-    ctx.roundRect(-20, -28, 40, 58, 12);
+    ctx.moveTo(-14, -29);
+    ctx.lineTo(-34, -112);
+    ctx.lineTo(-4, -112);
+    ctx.lineTo(-6, -29);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -29);
+    ctx.lineTo(4, -112);
+    ctx.lineTo(34, -112);
+    ctx.lineTo(14, -29);
+    ctx.closePath();
     ctx.fill();
 
-    // Wheels
+    // Neon underglow beneath supercar
+    const glowColor = player.effects.nitro > 0
+      ? 'rgba(251, 146, 60, 0.55)'
+      : (player.key === 'p1' ? 'rgba(255, 51, 68, 0.42)' : 'rgba(0, 149, 255, 0.42)');
+    const underglow = ctx.createRadialGradient(0, 2, 6, 0, 2, 40);
+    underglow.addColorStop(0, glowColor);
+    underglow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = underglow;
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 34, 42, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ground drop shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(2, 4, 22, 33, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4 detailed tires with alloy rims
+    [
+      [-21, -21], [15, -21],
+      [-22, 9], [16, 9]
+    ].forEach(([wx, wy]) => {
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.roundRect(wx, wy, 6.5, 16, 2.5);
+      ctx.fill();
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(wx + (wx < 0 ? 1 : 4.2), wy + 3, 1.3, 10);
+    });
+
+    // Sculpted aerodynamic supercar silhouette
+    ctx.beginPath();
+    ctx.moveTo(0, -34);
+    ctx.quadraticCurveTo(15, -31, 17, -18);
+    ctx.lineTo(19, -5);
+    ctx.quadraticCurveTo(20, 10, 18, 22);
+    ctx.lineTo(15, 29);
+    ctx.lineTo(-15, 29);
+    ctx.lineTo(-18, 22);
+    ctx.quadraticCurveTo(-20, 10, -19, -5);
+    ctx.lineTo(-17, -18);
+    ctx.quadraticCurveTo(-15, -31, 0, -34);
+    ctx.closePath();
+
+    const bodyGrad = ctx.createLinearGradient(-18, -32, 18, 28);
+    if (player.key === 'p1') {
+      bodyGrad.addColorStop(0, '#ff6b7a');
+      bodyGrad.addColorStop(0.45, '#e11d48');
+      bodyGrad.addColorStop(1, '#881337');
+    } else {
+      bodyGrad.addColorStop(0, '#7dd3fc');
+      bodyGrad.addColorStop(0.45, '#0284c7');
+      bodyGrad.addColorStop(1, '#1e3a8a');
+    }
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Twin crisp racing stripes
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.fillRect(-5, -31, 3.2, 58);
+    ctx.fillRect(1.8, -31, 3.2, 58);
+
+    // Side air intake vents
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(-16, -2, 3, 12);
+    ctx.fillRect(13, -2, 3, 12);
+
+    // Tinted panoramic glass cockpit
+    const glassGrad = ctx.createLinearGradient(-11, -14, 11, 14);
+    glassGrad.addColorStop(0, '#38bdf8');
+    glassGrad.addColorStop(0.28, '#0f172a');
+    glassGrad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = glassGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, -17);
+    ctx.quadraticCurveTo(11, -14, 12, -2);
+    ctx.lineTo(10, 12);
+    ctx.lineTo(-10, 12);
+    ctx.lineTo(-12, -2);
+    ctx.quadraticCurveTo(-11, -14, 0, -17);
+    ctx.closePath();
+    ctx.fill();
+    // Diagonal glass gloss reflection
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.beginPath();
+    ctx.moveTo(-9, -11);
+    ctx.lineTo(-2, -13);
+    ctx.lineTo(-8, 6);
+    ctx.lineTo(-11, 3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Carbon-fiber rear GT wing spoiler
     ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-21, -22, 6, 15);
-    ctx.fillRect(15, -22, 6, 15);
-    ctx.fillRect(-21, 9, 6, 15);
-    ctx.fillRect(15, 9, 6, 15);
-
-    // Car Body
-    ctx.fillStyle = player.color;
     ctx.beginPath();
-    ctx.roundRect(-17, -30, 34, 58, 10);
+    ctx.roundRect(-20, 22, 40, 7, 2.5);
     ctx.fill();
+    ctx.strokeStyle = player.accent;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
 
-    // Racing stripe
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillRect(-3, -29, 6, 56);
-
-    // Windshield & cabin
-    ctx.fillStyle = '#1e293b';
+    // Glowing LED headlights
+    ctx.fillStyle = '#fef9c3';
+    ctx.shadowColor = '#fde047';
+    ctx.shadowBlur = 8;
     ctx.beginPath();
-    ctx.roundRect(-12, -13, 24, 24, 6);
+    ctx.roundRect(-14, -29, 7, 3.5, 1.5);
+    ctx.roundRect(7, -29, 7, 3.5, 1.5);
     ctx.fill();
-    ctx.fillStyle = player.accent;
-    ctx.beginPath();
-    ctx.roundRect(-10, -7, 20, 12, 4);
-    ctx.fill();
+    ctx.shadowBlur = 0;
 
-    // Headlights
-    ctx.fillStyle = '#fef08a';
-    ctx.fillRect(-13, -30, 7, 4);
-    ctx.fillRect(6, -30, 7, 4);
+    // Rear neon tail/brake light bar
+    const isBraking = player.effects.crash > 0 || player.effects.slow > 0;
+    ctx.fillStyle = isBraking ? '#ff1744' : '#fb7185';
+    ctx.shadowColor = isBraking ? '#ff1744' : '#f43f5e';
+    ctx.shadowBlur = isBraking ? 14 : 6;
+    ctx.fillRect(-13, 27.5, 26, 2.6);
+    ctx.shadowBlur = 0;
 
     // Shield energy dome with counter-rotating rings
     if (player.effects.shield > 0) {
